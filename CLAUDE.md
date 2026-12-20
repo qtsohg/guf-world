@@ -10,4 +10,6 @@ Read `docs/DESIGN.md` before changing anything. These rules come from it.
 - **Every claim links to an event.** Text on city, realm and figure pages is generated from recorded events and their facts; don't invent text that has no event behind it.
 - **Check the chronicle.** After changing the history sim, run `worldgen chronicle` on a few seeds and read it.
 - **Golden seeds.** If a golden-seed test fails, decide whether the change was intended before refreshing the goldens.
+- **One world API.** UI, CLI, exports (and later the AI) read the world only through `src/gen/api`. Don't reach into raw tables from the UI.
+- **History edits are data.** Story changes are interventions passed into the sim, never patches to its output. DM notes and retcons live in the DM layer and must survive regeneration.
 - **Generic fantasy only.** Use generic and SRD (CC-BY) creatures and terms, no other proprietary D&D content.

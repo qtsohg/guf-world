@@ -1,6 +1,6 @@
 # Guf-world: design
 
-*Status: draft v0.3, 20 Dec 2026. Owner: qtsohg. Decided: one big region, not a whole planet. Map style set from qtsohg's reference maps.*
+*Status: draft v0.4, 21 Dec 2026. Owner: qtsohg. Decided: one big region, not a whole planet; map style led by the Faerûn and Sword Coast maps; disasters and a later AI co-pilot added.*
 
 A web app that grows a fantasy world from a seed, the way Dwarf Fortress does: plates push up mountains, wind and rain decide where the forests and deserts go, rivers find the sea, peoples settle where it makes sense, and then centuries of history play out. What you get at the end is one good-looking fantasy map you can scrub through time, and a city you can click to learn why it exists, what happened there, and which inn to drink in.
 
@@ -17,7 +17,7 @@ flowchart LR
         T --> E[3 Elevation<br/>sea level, lakes]
         E --> C[4 Climate<br/>temp, wind, rain]
         C --> R[5 Rivers]
-        R --> B[6 Biomes]
+        R --> B[6 Biomes<br/>and named regions]
         B --> X[7 Resources<br/>and sites]
     end
     G --> P[8 Peoples<br/>races seeded]
@@ -30,7 +30,9 @@ flowchart LR
 - **History is the product.** The first milestone reaches a working history sim on deliberately crude terrain. Real tectonics comes later, behind a stable interface.
 - **Everything is recorded as linked events.** "Why is this town here?" is answered by the founding event's stored reasons; "what happened here?" is a query over events that touch the place.
 - **Deterministic.** Same seed, settings and generator version give the same world. You can also re-roll only the history and keep the land.
-- **Stack:** TypeScript, Vite, React, a map drawn in Canvas and SVG layers, generation in a Web Worker, static hosting. No backend for v1.
+- **Clickable land.** Forests, ranges, deserts and seas are named regions with their own pages and events, drawn as one shape each, atlas-style.
+- **Built for an AI co-pilot later.** One world API, stable ids and history edits as data mean an AI can later answer questions, tweak the story and build out a city (see [section 12](#12-later-the-ai-co-pilot)).
+- **Stack:** TypeScript, Vite, React, a map drawn as SVG regions over a small canvas underlay, generation in a Web Worker, static hosting. No backend for v1.
 
 ---
 
@@ -48,7 +50,7 @@ flowchart LR
 | G6 | Keep and revisit worlds; export for D&D | Saved world library, PNG/SVG map, gazetteer, JSON |
 | G7 | Light influence on the mix of peoples | Sliders and presets such as "dwarf-dominated" |
 
-### Non-goals for v1 (see [Backlog](#12-backlog-deliberately-not-now))
+### Non-goals for v1 (see [Backlog](#13-backlog-deliberately-not-now))
 
 - A physically simulated atmosphere, ocean currents or seasons.
 - Geologic time-lapse of drifting continents. Plates are static with drift vectors; the drift is told as myth and geology text.
@@ -79,7 +81,7 @@ Each stage is a pure function `(world, rng) => additions`. Stages run in a Web W
 ```ts
 interface Stage<In, Out> {
   id: 'mesh' | 'tectonics' | 'elevation' | 'climate' | 'rivers' | 'biomes'
-    | 'resources' | 'peoples' | 'history' | 'lore';
+    | 'regions' | 'resources' | 'peoples' | 'history' | 'lore';
   run(world: In, rng: Rng, settings: Settings): Out;
 }
 ```
@@ -167,6 +169,16 @@ A Whittaker lookup on (temperature, rainfall), with a few overrides:
 
 Overrides: high and steep cells become alpine or glacier; flat, wet cells next to rivers or lakes become marsh. Each biome carries yields (food, timber, stone, game) used by the history sim.
 
+#### Named regions
+
+Neighbouring cells of the same kind are merged into **regions**: each forest, mountain range, hill country, desert, marsh, grassland, lake, bay and sea. Each region is an entity with:
+
+- an outline (the merged cells' boundary, smoothed), drawn as one shape on the map;
+- a type, a size, and a name from the lore stage (big ones only; small groves stay unnamed);
+- the events that happened inside it (a battle in the Thornwood, a dragon laired in the Greyspine), so clicking it opens a page just like a city's.
+
+Tiny patches are folded into their neighbours so the map isn't speckled. A typical world has about 60 to 120 regions.
+
 ### 4.7 Resources and sites
 
 Placed before history so peoples have reasons to go places:
@@ -223,7 +235,7 @@ const dwarf: Race = {
 
 ```mermaid
 flowchart TD
-    A[Harvest and disasters<br/>drought, plague, eruption, flood] --> B[People<br/>growth, famine, migration]
+    A[Disasters and harvest<br/>quake, eruption, flood, plague, drought] --> B[People<br/>growth, famine, migration]
     B --> C[Expansion<br/>found new settlements, with reasons]
     C --> D[Territory<br/>borders follow terrain]
     D --> E[Trade<br/>routes, roads, prosperity]
@@ -238,6 +250,7 @@ flowchart TD
 
 | System | Core rule (v1) |
 |---|---|
+| Disasters | See [Disasters](#disasters) below |
 | Harvest | Yield per settlement = biome yields × climate luck (bad years are regional, so famines hit neighbours together) |
 | People | Logistic growth toward a capacity set by yields and trade; famine kills and pushes migration |
 | Expansion | Overcrowded or ambitious settlements found new ones at the best site within reach (see below) |
@@ -249,6 +262,28 @@ flowchart TD
 | Beasts | Dragons pick mountain lairs, raid towns in range, build hoards, and can be slain by heroes (legend events) |
 | Faith | Temples spread along trade routes; isolated regions drift into schisms and new cultures |
 | Inns | Towns past a size gain inns. An inn's reputation grows with road traffic and age; inns can burn in sieges |
+
+#### Disasters
+
+Disasters are some of the biggest events in a world's history. Most of them grow out of the geography already built, so they strike where they make sense.
+
+| Disaster | Where | Effects | Left on the map |
+|---|---|---|---|
+| Volcanic eruption | Real volcanoes from tectonics (island arcs, coastal ranges, hotspots) | Towns buried or abandoned, harvests fail downwind for years, refugees | Ash waste or lava field, a caldera lake |
+| Earthquake | Plate boundaries and fault lines | Walls fall; a capital weakened at the wrong moment invites invasion | Ruins, a river that changed course |
+| Tsunami | Coasts facing an ocean trench | Ports destroyed, a coast abandoned for a generation | Drowned ruins |
+| Great flood | Big rivers and deltas (from river flow) | Farmland lost, towns rebuilt on higher ground | New river course, new marsh |
+| Drought and famine | Dry belts and rain shadows; regional, so neighbours suffer together | Migration, unrest, wars over water | A desert edge that creeps |
+| Plague | Travels along trade routes, hits big cities hardest | Populations crash, rulers die, faiths rise or fall | Nothing; it lives in the chronicle |
+| Wildfire | Dry forests | Forest shrinks, its people displaced | Burnt woodland that regrows over decades |
+| Bitter winter | Cold regions, sometimes after an eruption | Famine, passes closed, isolated holds | Nothing |
+| Magical catastrophe | Ley nexuses, mage wars, a lich's fall | Blight, undead, a forbidden zone | Blighted land, a wild-magic scar |
+| Falling star | Anywhere, very rare | Destroys what it hits; star-metal for smiths; a new cult | Crater lake, a rare resource |
+
+- **Causes and consequences.** A disaster is an event like any other, so *the eruption of Mount Ashkar (212)* can cause the famine of 213, the migration that founded a new town, and the war that followed. Importance-with-hindsight lifts it into the year's highlights.
+- **The land remembers.** Disasters can change cells (ash, new lakes, a moved river, blight), which changes harvests and settlement scores from then on. This is the one place in v1 where history reshapes the land.
+- **A world setting:** disaster frequency is *calm*, *normal* or *cataclysmic*, next to the race sliders.
+- **Phasing:** drought and famine in M1; the geographic and magical ones in M4.
 
 #### Why a town is where it is
 
@@ -333,77 +368,78 @@ Every 25 years we store a keyframe: which realm owns each cell (two bytes per ce
 
 ### References
 
-On 20 Dec 2026 qtsohg shared four maps they love. They are style references only: the images are not in this repo, and no names or artwork from them go into the generator.
+On 20 Dec 2026 qtsohg shared four maps they love, then chose to lean on the two Wizards of the Coast maps.
 
 | # | Map | What to take from it |
 |---|---|---|
-| 1 | "The Known World", watercolour with an ornate side panel | Soft sage and cream palette, drifting clouds, a decorative panel |
-| 2 | The Sword Coast (Wizards of the Coast, 2015) | Glowing shallows at every coast, dense forest masses, red roads |
-| 3 | A clean illustrated map (Halden, Orveth, Juniper Sea) | Code-friendly glyphs: round and pointed trees, shaded peaks, red-roofed towns, dashed borders and sea routes |
-| 4 | Faerûn (Wizards of the Coast) | Labels coloured by feature type, roads and tracks, a full legend |
+| 1 | "The Known World", watercolour with an ornate side panel | Later *Storybook* style: soft sage and cream, clouds, a decorative panel |
+| 2 | [The Sword Coast](https://www.enworld.org/threads/heres-that-hi-res-sword-coast-map.663428) (Wizards of the Coast, 2015) | Forests as dense green masses, glowing shallows, depth in the sea, red roads |
+| 3 | A clean illustrated map (Halden, Orveth, Juniper Sea) | Later *Illustrated* style: individual tree and peak glyphs, red-roofed towns |
+| 4 | [Map of Faerûn](https://dnd.wizards.com/resources/faerun-map) (Wizards of the Coast) | **The main model:** terrain as coloured regions, hatched brown ranges, labels coloured by feature type, roads and tracks, a full legend |
 
-What all four share, and so what every style here does:
+Wizards shares its maps publicly, and its [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy) allows free, non-commercial fan use, but they're still copyrighted. So the repo links to them rather than storing copies, and no names or artwork from them go into the generator.
+
+What they share, and so what every style here does:
 
 1. **Land is coloured by what grows there**, not by who owns it. Realms are dashed borders with a light tint.
-2. **Muted, natural colours**: sage, cream, tan, slate blue. Nothing saturated.
-3. **Forests are dense masses**; **mountains are shaded peaks** lit from the upper left.
-4. **Coasts read instantly**: a dark outline plus a lighter band of shallow water.
-5. **Soft blends between biomes**, never hard cell edges.
-6. **Serif labels**: realms in spaced capitals, ranges curved along the ridge, water in italics.
-7. **History shows on the map**: roads, sea routes, forts, ruins.
-8. **A frame**, compass rose and scale bar; a legend on exports.
+2. **Muted, natural colours**: cream, sage, tan, soft blue. Nothing saturated.
+3. **Forests and ranges are solid regions** with a textured inside and a clear edge, not thousands of separate trees.
+4. **Coasts read instantly**: a fine outline plus a lighter band of shallow water, with the sea darkening further out.
+5. **Serif labels, coloured by kind**: realms in spaced capitals, ranges curved along the ridge, water in blue italics.
+6. **History shows on the map**: roads, sea routes, forts, ruins, battlefields, disaster scars.
+7. **A frame**, compass rose, scale bar, and a legend on exports.
 
 ### Atlas, the default style
-
-Mostly map 3, with the labels and legend of map 4 and the shallows of map 2.
 
 ![Atlas style tile](img/style-tile.svg)
 
 | Element | Treatment |
 |---|---|
-| Sea | Slate blue (`#91aeb0`), with a soft lighter glow of shallows along every coast |
-| Coast | Smoothed outline in dark green-grey ink |
-| Land | Biome colour wash (lowland sage, dry tan, highland beige, snow) blended softly across cell edges |
-| Mountains | Peaks drawn by code from a few numbers (width, height, peak offset, snow), so no two match; lit side cream, shaded side grey-green; sized by elevation; drawn back to front |
-| Hills | Small shaded bumps |
-| Forests | Packed tree glyphs: round broadleaf, pointed conifer, palm, chosen by biome |
-| Desert, marsh | Dune strokes, reed tufts |
-| Rivers | Slate lines that taper toward the source |
-| Roads, tracks, sea routes | Solid brown, dotted brown, dashed ink; all made by the history sim |
+| Sea | Soft blue that deepens away from the coast (from real depth data), with a pale glow of shallows along every coast |
+| Coast | Fine blue-grey outline |
+| Land | Warm cream base |
+| Forests | One green region per forest, scalloped edge, darker rim, a light canopy texture inside |
+| Mountain ranges | One region per range: tan with a darker shadow side, **hachures** (short strokes running downhill, heavier on the shadow side) and spur ridges, all worked out from the elevation data; snow on the highest parts |
+| Hills | Pale tan region with small arcs |
+| Desert, marsh, grassland, ice | Regions with dune strokes and stipple, reed tufts, grass ticks, or blue ice lines |
+| Disaster scars | Ash waste, blighted land, crater lakes as their own regions |
+| Rivers | Blue lines that taper toward the source |
+| Roads, tracks, sea routes | Solid dark brown, dotted, dashed; all made by the history sim |
 | Realms | Dash-dot border in brick red with a faint tint inside |
-| Settlements | Small icons with red roofs: capital, city, town, village, port, dwarf hold, elf tree-city, fort, temple, ruin. Culture variants later |
-| Labels | Realm brown, ranges brick red along the ridge, water slate italic, forests green italic, ruins grey italic; light halo for legibility; collisions resolved by importance |
-| Frame | Double rule, cartouche with world name and year, compass rose, scale bar; legend on exports |
+| Places | Clean atlas symbols: capital, city, town, village, port, dwarf hold, fortress, temple, ruin, battle, lair, volcano. Doubles as the legend |
+| Labels | Realm brown-gold, ranges brick red along the ridge, forests green, deserts ochre, water blue italic, ruins grey italic; a light halo for legibility; collisions resolved by importance |
+| Selection | Hover or click any region or place: gold outline, a small card, then its page |
+| Frame | Double rule, compass rose, scale bar; cartouche and legend on exports |
 
 ### Other styles
 
-Each style is a palette, a glyph set and a few rules over the same world data.
+Each style is a palette, a texture set and a few rules over the same world data, so styles can change at any time.
 
 | Style | After | When |
 |---|---|---|
-| **Atlas** (default) | Maps 3, 4, 2 | M2 |
+| **Atlas** (default) | Faerûn, with Sword Coast shallows | M2 |
 | **Political** | | M2: flat realm colours, for reading borders |
 | **Debug** | | M2: plates, wind, humidity, temperature, flow |
-| **Storybook** | Map 1 | M6: watercolour sage and cream, ornate side panel, clouds |
-| **Classic atlas** | Map 4 | M6: cream land, blue shallows, hatched brown ranges, full legend |
+| **Storybook** | Map 1 | M6 |
+| **Illustrated** | Map 3 | M6: individual trees and peaks, red-roofed towns; heavy at full size, lovely zoomed in |
 | **Relief** | | M6: hill-shaded physical map |
-| **Painted** | Map 2 | Backlog: textures everywhere (swirled waves, canopy, rock), the heaviest to build |
+| **Painted** | Sword Coast | Backlog: textures everywhere, the most work of any style |
 
 ### How it's drawn
 
-The references settle a question the first draft left open. Packed forests mean a lot of glyphs: with 16k cells and about a third of the land forested, that's 10,000 to 20,000 trees. That's too many for SVG to pan smoothly, and soft biome blends are slow there too. So the map is drawn in layers:
+Drawing terrain as regions keeps the map light: about 16,000 cells become about 80 regions, and each region is one SVG path.
 
 | Layer | Drawn with | Why |
 |---|---|---|
-| Sea, shallows, biome wash, paper grain | Canvas, cached per zoom level | Blur and gradients are cheap on a canvas |
-| Peaks, hills, trees, dunes, reeds | Canvas, back to front, cached per zoom level | Tens of thousands of shapes |
-| Coast, rivers, roads, routes, borders | SVG | Crisp at any zoom; borders and roads change by year |
-| Settlements, labels, battle markers | SVG | Clickable, curved text, change by year |
+| Sea depth, shallows glow, paper grain | A small canvas underlay, cached | Soft blurs are cheap on canvas |
+| Regions (forests, ranges, deserts...) | SVG, one path each, with pattern fills; a range's hachures are one extra path | Few shapes, crisp at any zoom, and each one is clickable |
+| Coast, rivers, roads, routes, borders | SVG | Borders and roads change by year |
+| Places, labels, markers | SVG | Clickable, curved text, change by year |
 
-- **Level of detail:** small labels and glyphs appear only when zoomed in; glyph layers re-render at each zoom step.
-- **Time-aware layers:** only the SVG layers change when you scrub, so scrubbing stays fast.
-- **Export:** PNG draws every layer onto one large canvas. SVG export embeds the canvas layers as an image; fully vector SVG export can come later.
-- **Checks:** the CLI renders the same layers in Node, so a seed's map can be compared side by side with reference map 3 during M2.
+- **Level of detail:** small labels, minor roads and small regions appear only when zoomed in.
+- **Scrubbing:** only borders, roads, places and scars change between years, so scrubbing stays fast.
+- **Export:** SVG directly, or PNG at any size.
+- **Checks:** the CLI renders the same SVG in Node, so a seed's map can be compared side by side with the Faerûn map during M2.
 
 ---
 
@@ -414,7 +450,7 @@ The references settle a question the first draft left open. Packed forests mean 
 | Area | Behaviour |
 |---|---|
 | Top bar | New world (seed, size, land share, latitude range, history length, race sliders/preset), **Re-roll history** (same land), Style, Export, Search |
-| Map | Pan and zoom; hover for names; click a settlement, realm, ruin, battle or lair |
+| Map | Pan and zoom; hover for names; click a settlement, realm, region (forest, range, desert, sea), ruin, battle or lair |
 | Year panel | Era name plus the key events of the chosen year; clicking one flies the map to it and highlights who was involved |
 | Detail panel | City page (as above), or realm, figure, beast or artifact pages, all cross-linked |
 | Timeline | Era bands, event spikes sized by importance, draggable playhead, play button, jump to "now" |
@@ -445,7 +481,7 @@ A **Legends** browser, in the spirit of Dwarf Fortress' legends mode, lists ever
 flowchart LR
     subgraph Browser
         subgraph Main [Main thread]
-            UI[React UI<br/>panels, timeline] --> MAP[Map renderer<br/>Canvas + SVG layers]
+            UI[React UI<br/>panels, timeline] --> MAP[Map renderer<br/>SVG over canvas]
             UI --> ST[(World store)]
             MAP --> ST
         end
@@ -464,7 +500,7 @@ flowchart LR
 | Language | TypeScript (strict) | One language for generator and UI; the generator also runs in Node for tests and the CLI |
 | Build | Vite 8 | Fast; Web Workers built in |
 | UI | React 19 + Zustand | Familiar to every AI coding agent; the map itself is drawn by D3 outside React |
-| Map | Canvas layers for terrain and glyphs, SVG (D3: `d3-zoom`, `d3-shape`) for lines, icons and labels | See [How it's drawn](#how-its-drawn) |
+| Map | SVG regions, lines, symbols and labels (D3: `d3-zoom`, `d3-shape`) over a small canvas underlay | See [How it's drawn](#how-its-drawn) |
 | Mesh | `d3-delaunay` (Delaunator) | Fast and proven |
 | Noise | `simplex-noise` | Seedable |
 | Randomness | Small seeded generator (sfc32) with named sub-streams | Changing one system doesn't reshuffle the others |
@@ -483,15 +519,16 @@ guf-world/
 ├─ src/
 │  ├─ gen/          # no DOM allowed (its tsconfig has no DOM lib)
 │  │  ├─ rng.ts  world.ts  pipeline.ts
-│  │  ├─ mesh/  tectonics/  elevation/  climate/  rivers/  biomes/  resources/
+│  │  ├─ mesh/  tectonics/  elevation/  climate/  rivers/  biomes/  regions/  resources/
 │  │  ├─ peoples/   # races.json, cultures, seeding
 │  │  ├─ history/   # entities, systems/, events, importance, eras, keyframes
-│  │  └─ lore/      # languages, templates, city pages, inns
-│  ├─ render/       # styles, code-drawn glyphs, canvas + SVG layers, labels
+│  │  ├─ lore/      # languages, templates, city pages, inns
+│  │  └─ api/       # the world query API: used by UI, CLI, exports, and later the AI
+│  ├─ render/       # styles, region shapes, hachures, symbols, labels
 │  ├─ ui/           # React app: map view, timeline, panels, dialogs
 │  ├─ worker/       # Comlink entry for the generator
 │  └─ cli/          # worldgen generate | chronicle | render | export
-├─ assets/glyphs/   # mountain, tree, icon SVGs
+├─ assets/symbols/  # place symbols and region textures (SVG)
 ├─ test/            # unit tests + golden seeds
 └─ docs/            # this file
 ```
@@ -518,6 +555,11 @@ erDiagram
     EVENT }o--o{ EVENT : "caused by"
     EVENT }o--o{ FIGURE : involves
     EVENT }o--o| SETTLEMENT : "happens at"
+    WORLD ||--o{ REGION : has
+    REGION ||--o{ CELL : covers
+    EVENT }o--o| REGION : "happens in"
+    WORLD ||--o{ INTERVENTION : "history edits"
+    WORLD ||--o| DM_LAYER : "annotated by"
 ```
 
 Cells live in typed arrays (elevation, temperature, rainfall, flow, biome, plate, owner per keyframe). Everything else is an id-keyed table. Ids are stable for the life of a world, so links in exports and the URL hash keep working.
@@ -545,8 +587,12 @@ flowchart LR
     M3["M3 Real ground<br/>plates, lakes, erosion"] --> M4
     M4["M4 Deep history<br/>realms, figures, beasts, eras"] --> M5
     M5["M5 The tavern<br/>languages, stories, inns, export"] --> M6
-    M6["M6 Polish<br/>styles, legends, library"]
+    M6["M6 Polish<br/>styles, legends, library"] -.-> M7
+    M7["M7 DM co-pilot<br/>ask, tweak the story"] -.-> M8
+    M8["M8 City builder<br/>districts, inns, people"]
     style M1 fill:#f6d27a,stroke:#8a6a1a,color:#000
+    style M7 stroke-dasharray: 5 5
+    style M8 stroke-dasharray: 5 5
 ```
 
 Sizes are relative: S is an evening or two, M a few evenings, L a couple of weeks of evenings.
@@ -574,21 +620,23 @@ Deliberately crude geography, real (if simple) history, end to end.
 | UI | Flat colour map with borders and dots, timeline with spikes, year panel, town page (why here, key moments) | Styles, export |
 | Tools | `chronicle` CLI | Debug renders |
 
+Hooks for later, nearly free now: the UI reads the world only through the world API, and the history sim takes an interventions list (empty for now).
+
 **Done when:** you open seed 42, drag to year 150, see two realms at war, click a town, and read why it was founded and who took it.
 
 ### M2: Make it pretty (M)
 
-The Atlas style from the [style tile](img/style-tile.svg), on the layered Canvas + SVG renderer: biome wash with soft blends, glowing shallows, code-drawn peaks, hills and trees, the settlement icon set, roads and sea routes, feature-coloured labels, frame, compass, scale bar. Style switcher with Atlas, Political and Debug. This comes early on purpose: a good-looking map is motivation for everything after it.
+The Atlas style from the [style tile](img/style-tile.svg): named regions with their outlines and textures, depth-shaded sea with glowing shallows, atlas symbols, roads and sea routes, coloured labels, frame, compass, scale bar, and clickable regions with a small card. Style switcher with Atlas, Political and Debug. This comes early on purpose: a good-looking map is motivation for everything after it.
 
-**Done when:** a seed's map, side by side with reference map 3, looks like it belongs in the same atlas.
+**Done when:** a seed's map, side by side with the Faerûn map, looks like it belongs in the same atlas.
 
 ### M3: Real ground (M)
 
-Tectonic plates and boundary types, hotspots, lakes and salt flats, light erosion, three wind bands, biome overrides, resources and strategic sites, the geology record. Debug layers for plates, wind, humidity, temperature, flow. Swaps in behind the M1 seams.
+Tectonic plates and boundary types, hotspots and volcanoes, lakes and salt flats, light erosion, three wind bands, biome overrides, resources and strategic sites, the geology record. Hachures and spur ridges driven by real elevation. Debug layers for plates, wind, humidity, temperature, flow. Swaps in behind the M1 seams.
 
 ### M4: Deep history (L)
 
-Realms with governments and rulers, figures on demand, diplomacy and grudges, succession and civil wars, heroes and villains, beasts and hoards, religions and schisms, artifacts, disasters tied to geography (eruptions at real volcanoes, floods on big rivers), roads, importance with hindsight, eras on the timeline. All seven default races, sliders and presets.
+Realms with governments and rulers, figures on demand, diplomacy and grudges, succession and civil wars, heroes and villains, beasts and hoards, religions and schisms, artifacts, [disasters](#disasters) tied to geography and the scars they leave, roads, importance with hindsight, eras on the timeline. All seven default races, sliders and presets.
 
 ### M5: The tavern (L)
 
@@ -596,11 +644,60 @@ Naming languages with translations, event prose with variety, full city pages, i
 
 ### M6: Polish (M)
 
-Storybook, Classic atlas and Relief styles, Legends browser, history playback animation, performance work, a phone-friendly layout.
+Storybook, Illustrated and Relief styles, Legends browser, history playback animation, performance work, a phone-friendly layout.
+
+### M7: DM co-pilot (L, later)
+
+Ask questions with answers that cite events; tweak the story through interventions with a before/after view; the DM layer. See [section 12](#12-later-the-ai-co-pilot).
+
+### M8: City builder (L, later)
+
+Build out any city on demand: districts, notable buildings, inns with staff and regulars, factions, rumours; names at the table. City maps are a separate tool after this.
 
 ---
 
-## 12. Backlog: deliberately not now
+## 12. Later: the AI co-pilot
+
+Not part of v1, but the reason some v1 decisions are the way they are.
+
+### The dream session
+
+```mermaid
+flowchart LR
+    A[Generate<br/>a world] --> B[Scrub history<br/>spot a hook]
+    B --> C[Ask the AI<br/>about it]
+    C --> D[Tweak the story<br/>for the campaign]
+    D --> E[Build out<br/>a city]
+    E --> F[City map<br/>separate tool]
+    F --> G[Run the session<br/>names on demand]
+```
+
+### What it does
+
+| Capability | Example | How |
+|---|---|---|
+| **Ask** | "Why do the dwarves of Kad Dumrak hate Halvard?" | The AI reads the world through the same query API as the UI, and answers with links to the events it used |
+| **Tweak the story** | "Let King Orrin survive Ashen Ford, but lose an eye" | The request becomes an **intervention**: an event forced, changed or forbidden in a given year. History re-runs, so the knock-on effects are real; you see a before/after and keep it or not |
+| **Small retcons** | "Make the innkeeper a retired adventurer" | Details the sim doesn't care about go into a **DM layer** on top of the world, which regenerating never wipes |
+| **Build out** | "Flesh out Deepford" | The next level of detail on demand: districts, notable buildings, every inn's staff and regulars, factions, rumours. Seeded from the city's id, so it's the same every time, then saved |
+| **At the table** | "What's the stable girl's name?" | Instant, and the same next week: small details are generated from the place's id; the AI adds colour if wanted |
+| **Play** | An AI co-DM running scenes in the world | The long-term dream; everything above is its foundation |
+
+### What we keep in place from day one
+
+These are cheap now and expensive to retrofit.
+
+1. **One world API.** The UI, CLI, exports and later the AI all read the world through the same typed queries (city, events at a place, a figure's deeds, search). Those queries become the AI's tools.
+2. **Every fact has a source event** (already a rule). The AI can cite, and can't drift from canon.
+3. **History edits are data.** The sim takes a list of interventions next to the seed. Because each system draws from its own per-year random stream, a change in year 412 leaves years 0 to 411 identical and only ripples forward.
+4. **Levels of detail.** World, region, city, building, person: each level is generated the first time it's needed, seeded by its parent's id, then stored. That's what keeps the stable girl's name stable.
+5. **The DM layer.** Notes, pins, renames and small retcons live in their own part of the world file, so re-running history or upgrading the generator never loses them.
+
+AI calls need an API key and cost a little each. A small Cloudflare Worker can hold the key so it never sits in the browser.
+
+---
+
+## 13. Backlog: deliberately not now
 
 Each of these is fun, and each is a rabbit hole. They wait until M5 ships.
 
@@ -609,43 +706,43 @@ Each of these is fun, and each is a rabbit hole. They wait until M5 ships.
 | Whole planet on a sphere, with a globe view | Mostly a mesh and rendering change thanks to the seam in 4.1; doesn't change history |
 | Continents drifting over geologic time | Big cost; payoff is mainly narrative, which the geology record already gives |
 | Ocean currents, seasons, monsoons | Marginal visual gain; this is the old wind trap in a new hat |
-| History reshaping the land (deforestation, blighted war zones, enchanted forests) | Lovely, but needs the history sim mature first |
-| City and dungeon maps | A separate generator in its own right |
+| History reshaping the land beyond disasters (deforestation round cities, enchanted forests) | Lovely, but needs the history sim mature first |
+| City and dungeon maps | A separate tool, after the city builder (M8) |
 | Painted style (after the Sword Coast map) | Textures everywhere; the most work of any style for the least new information |
-| AI storyteller (LLM rewrites a city page from its facts) | Open question below |
 | Cloud saves and sharing | Not needed while it's a personal tool |
 
 ---
 
-## 13. Risks
+## 14. Risks
 
 | Risk | Mitigation |
 |---|---|
 | Tuning rabbit hole, round two | Fixed-pass stages only; "looks right" checklists; time-box |
 | History is samey | Chronicle review across 10 seeds per change; novelty in importance; beasts, disasters and schisms add variety |
 | History sim grows into a monster | Add one system at a time; a system must produce events you can see in the UI to be worth keeping |
-| Map too slow with packed forests | Terrain and glyphs on cached canvas layers, SVG only for what changes or is clicked (see 5) |
-| Glyphs look like clip art | Code-drawn peaks and trees tuned side by side against reference map 3 |
+| Regions look flat or blobby | Hachures and spur ridges from real elevation, scalloped forest edges, depth-shaded sea; compared side by side with the Faerûn map |
+| AI edits contradict the world | Story changes go through the sim as interventions; small retcons go in the DM layer; answers cite events |
 | Saved worlds break when the generator changes | World files store everything, not just the seed; share links carry the generator version |
 | IP in exports | Generic and SRD (CC-BY) creatures and terms only |
 
 ---
 
-## 14. Open questions
+## 15. Open questions
 
 1. ~~**Region or whole planet?**~~ **Decided 20 Dec 2026: one big region** (DF-style). A planet stays in the backlog; it would mostly affect the mesh and the renderer.
-2. **AI storyteller?** Procedural text first. Later, an opt-in button could send a city's facts to Claude to write a richer story, cached in the world file. It needs an API key and costs a little per click.
-3. ~~**Map references**~~ **Answered 20 Dec 2026:** four maps, see [5. The map](#5-the-map). Atlas is built from them.
+2. ~~**AI storyteller?**~~ **Answered 21 Dec 2026:** yes, as a later co-pilot that can ask, tweak the story and build out cities ([section 12](#12-later-the-ai-co-pilot)), with its hooks built in from the start.
+3. ~~**Map references**~~ **Answered 20 Dec 2026:** four maps; the default leans on Faerûn and the Sword Coast. See [5. The map](#5-the-map).
 4. **Races:** is the default seven right? Add or drop any?
 5. **History length:** is 500 years a good default?
 
 ---
 
-## 15. References
+## 16. References
 
 - Red Blob Games, [mapgen4](https://www.redblobgames.com/maps/mapgen4/) and the [rainfall write-up](https://simblob.blogspot.com/2018/09/mapgen4-rainfall.html): the one-sweep rain model.
 - Red Blob Games, [Polygon map generation](https://www.redblobgames.com/maps/polygon-map-generation/): Voronoi maps, rivers, biomes.
 - Martin O'Leary, [Generating naming languages](https://www.mewo2.com/notes/naming-language/).
 - Barnes, Lehman, Mulla, [Priority-Flood](https://arxiv.org/abs/1511.04463): pit filling.
 - [Azgaar's Fantasy Map Generator](https://github.com/Azgaar/Fantasy-Map-Generator): the bar for map looks. As far as I can tell it generates realms, cultures and religions as a snapshot rather than simulating centuries of history, which is the gap this project fills.
+- Wizards of the Coast, [Map of Faerûn](https://dnd.wizards.com/resources/faerun-map) and [the Sword Coast](https://www.enworld.org/threads/heres-that-hi-res-sword-coast-map.663428): the main style references. [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy).
 - Dwarf Fortress world generation and legends mode: the inspiration.
