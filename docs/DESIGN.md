@@ -1,6 +1,6 @@
 # Guf-world: design
 
-*Status: draft v0.2, 20 Dec 2026. Owner: qtsohg. Decided: one big region, not a whole planet.*
+*Status: draft v0.3, 20 Dec 2026. Owner: qtsohg. Decided: one big region, not a whole planet. Map style set from qtsohg's reference maps.*
 
 A web app that grows a fantasy world from a seed, the way Dwarf Fortress does: plates push up mountains, wind and rain decide where the forests and deserts go, rivers find the sea, peoples settle where it makes sense, and then centuries of history play out. What you get at the end is one good-looking fantasy map you can scrub through time, and a city you can click to learn why it exists, what happened there, and which inn to drink in.
 
@@ -30,7 +30,7 @@ flowchart LR
 - **History is the product.** The first milestone reaches a working history sim on deliberately crude terrain. Real tectonics comes later, behind a stable interface.
 - **Everything is recorded as linked events.** "Why is this town here?" is answered by the founding event's stored reasons; "what happened here?" is a query over events that touch the place.
 - **Deterministic.** Same seed, settings and generator version give the same world. You can also re-roll only the history and keep the land.
-- **Stack:** TypeScript, Vite, React, D3 + SVG map, generation in a Web Worker, static hosting. No backend for v1.
+- **Stack:** TypeScript, Vite, React, a map drawn in Canvas and SVG layers, generation in a Web Worker, static hosting. No backend for v1.
 
 ---
 
@@ -331,33 +331,79 @@ Every 25 years we store a keyframe: which realm owns each cell (two bytes per ce
 
 ## 5. The map
 
-### Look
+### References
 
-The default **Atlas** style is ink on parchment:
+On 20 Dec 2026 qtsohg shared four maps they love. They are style references only: the images are not in this repo, and no names or artwork from them go into the generator.
+
+| # | Map | What to take from it |
+|---|---|---|
+| 1 | "The Known World", watercolour with an ornate side panel | Soft sage and cream palette, drifting clouds, a decorative panel |
+| 2 | The Sword Coast (Wizards of the Coast, 2015) | Glowing shallows at every coast, dense forest masses, red roads |
+| 3 | A clean illustrated map (Halden, Orveth, Juniper Sea) | Code-friendly glyphs: round and pointed trees, shaded peaks, red-roofed towns, dashed borders and sea routes |
+| 4 | Faerûn (Wizards of the Coast) | Labels coloured by feature type, roads and tracks, a full legend |
+
+What all four share, and so what every style here does:
+
+1. **Land is coloured by what grows there**, not by who owns it. Realms are dashed borders with a light tint.
+2. **Muted, natural colours**: sage, cream, tan, slate blue. Nothing saturated.
+3. **Forests are dense masses**; **mountains are shaded peaks** lit from the upper left.
+4. **Coasts read instantly**: a dark outline plus a lighter band of shallow water.
+5. **Soft blends between biomes**, never hard cell edges.
+6. **Serif labels**: realms in spaced capitals, ranges curved along the ridge, water in italics.
+7. **History shows on the map**: roads, sea routes, forts, ruins.
+8. **A frame**, compass rose and scale bar; a legend on exports.
+
+### Atlas, the default style
+
+Mostly map 3, with the labels and legend of map 4 and the shallows of map 2.
+
+![Atlas style tile](img/style-tile.svg)
 
 | Element | Treatment |
 |---|---|
-| Sea | Muted blue, with three or four ripple lines echoing the coastline |
-| Coast | Smoothed, inked outline |
-| Land | Parchment with a faint watercolour tint by biome |
-| Mountains | Hand-drawn style glyphs, several variants, sized by height, drawn back to front |
-| Hills | Small bumps |
-| Forests | Tree glyph clusters: broadleaf, conifer or palm by biome |
-| Desert, marsh, grassland | Stipple, tufts, sparse strokes |
-| Rivers | Tapered ink lines |
-| Realms | Dashed borders with a soft colour wash inside |
-| Settlements | Icons by size: castle, town, village, ruin |
-| Labels | Realm names spaced out across their land, range names curved along ridges, seas in italics, collisions resolved by importance |
-| Frame | Cartouche with the world's name and year, compass rose, scale bar |
+| Sea | Slate blue (`#91aeb0`), with a soft lighter glow of shallows along every coast |
+| Coast | Smoothed outline in dark green-grey ink |
+| Land | Biome colour wash (lowland sage, dry tan, highland beige, snow) blended softly across cell edges |
+| Mountains | Peaks drawn by code from a few numbers (width, height, peak offset, snow), so no two match; lit side cream, shaded side grey-green; sized by elevation; drawn back to front |
+| Hills | Small shaded bumps |
+| Forests | Packed tree glyphs: round broadleaf, pointed conifer, palm, chosen by biome |
+| Desert, marsh | Dune strokes, reed tufts |
+| Rivers | Slate lines that taper toward the source |
+| Roads, tracks, sea routes | Solid brown, dotted brown, dashed ink; all made by the history sim |
+| Realms | Dash-dot border in brick red with a faint tint inside |
+| Settlements | Small icons with red roofs: capital, city, town, village, port, dwarf hold, elf tree-city, fort, temple, ruin. Culture variants later |
+| Labels | Realm brown, ranges brick red along the ridge, water slate italic, forests green italic, ruins grey italic; light halo for legibility; collisions resolved by importance |
+| Frame | Double rule, cartouche with world name and year, compass rose, scale bar; legend on exports |
 
-Other styles are a palette plus a glyph set plus a few rules: **Political** (flat realm colours), **Relief** (hill-shaded physical map), **Debug** (plates, wind, humidity, temperature, flow; essential while building).
+### Other styles
+
+Each style is a palette, a glyph set and a few rules over the same world data.
+
+| Style | After | When |
+|---|---|---|
+| **Atlas** (default) | Maps 3, 4, 2 | M2 |
+| **Political** | | M2: flat realm colours, for reading borders |
+| **Debug** | | M2: plates, wind, humidity, temperature, flow |
+| **Storybook** | Map 1 | M6: watercolour sage and cream, ornate side panel, clouds |
+| **Classic atlas** | Map 4 | M6: cream land, blue shallows, hatched brown ranges, full legend |
+| **Relief** | | M6: hill-shaded physical map |
+| **Painted** | Map 2 | Backlog: textures everywhere (swirled waves, canopy, rock), the heaviest to build |
 
 ### How it's drawn
 
-- **SVG with D3** for v1. Curved labels (`textPath`), CSS-driven styles and free SVG export make it the quickest way to a good-looking map. Glyphs are `<symbol>`s placed with `<use>`.
-- **Level of detail:** small labels and glyphs appear only when zoomed in.
-- **Escape hatch:** if pan and zoom get sluggish, the static terrain layers are rasterised to a canvas, and SVG keeps labels, borders and anything clickable.
-- **Time-aware layers:** borders, settlements, roads and ruins redraw from the keyframe for the chosen year.
+The references settle a question the first draft left open. Packed forests mean a lot of glyphs: with 16k cells and about a third of the land forested, that's 10,000 to 20,000 trees. That's too many for SVG to pan smoothly, and soft biome blends are slow there too. So the map is drawn in layers:
+
+| Layer | Drawn with | Why |
+|---|---|---|
+| Sea, shallows, biome wash, paper grain | Canvas, cached per zoom level | Blur and gradients are cheap on a canvas |
+| Peaks, hills, trees, dunes, reeds | Canvas, back to front, cached per zoom level | Tens of thousands of shapes |
+| Coast, rivers, roads, routes, borders | SVG | Crisp at any zoom; borders and roads change by year |
+| Settlements, labels, battle markers | SVG | Clickable, curved text, change by year |
+
+- **Level of detail:** small labels and glyphs appear only when zoomed in; glyph layers re-render at each zoom step.
+- **Time-aware layers:** only the SVG layers change when you scrub, so scrubbing stays fast.
+- **Export:** PNG draws every layer onto one large canvas. SVG export embeds the canvas layers as an image; fully vector SVG export can come later.
+- **Checks:** the CLI renders the same layers in Node, so a seed's map can be compared side by side with reference map 3 during M2.
 
 ---
 
@@ -399,7 +445,7 @@ A **Legends** browser, in the spirit of Dwarf Fortress' legends mode, lists ever
 flowchart LR
     subgraph Browser
         subgraph Main [Main thread]
-            UI[React UI<br/>panels, timeline] --> MAP[Map renderer<br/>D3 + SVG]
+            UI[React UI<br/>panels, timeline] --> MAP[Map renderer<br/>Canvas + SVG layers]
             UI --> ST[(World store)]
             MAP --> ST
         end
@@ -418,7 +464,7 @@ flowchart LR
 | Language | TypeScript (strict) | One language for generator and UI; the generator also runs in Node for tests and the CLI |
 | Build | Vite 8 | Fast; Web Workers built in |
 | UI | React 19 + Zustand | Familiar to every AI coding agent; the map itself is drawn by D3 outside React |
-| Map | D3 (`d3-zoom`, `d3-shape`) + SVG | See [How it's drawn](#how-its-drawn) |
+| Map | Canvas layers for terrain and glyphs, SVG (D3: `d3-zoom`, `d3-shape`) for lines, icons and labels | See [How it's drawn](#how-its-drawn) |
 | Mesh | `d3-delaunay` (Delaunator) | Fast and proven |
 | Noise | `simplex-noise` | Seedable |
 | Randomness | Small seeded generator (sfc32) with named sub-streams | Changing one system doesn't reshuffle the others |
@@ -441,7 +487,7 @@ guf-world/
 │  │  ├─ peoples/   # races.json, cultures, seeding
 │  │  ├─ history/   # entities, systems/, events, importance, eras, keyframes
 │  │  └─ lore/      # languages, templates, city pages, inns
-│  ├─ render/       # styles, glyphs, layers, labels (SVG)
+│  ├─ render/       # styles, code-drawn glyphs, canvas + SVG layers, labels
 │  ├─ ui/           # React app: map view, timeline, panels, dialogs
 │  ├─ worker/       # Comlink entry for the generator
 │  └─ cli/          # worldgen generate | chronicle | render | export
@@ -532,7 +578,9 @@ Deliberately crude geography, real (if simple) history, end to end.
 
 ### M2: Make it pretty (M)
 
-Atlas style: coast ripples, mountain and tree glyphs, tapered rivers, curved labels, parchment, cartouche, compass, scale bar. Style switcher with Atlas, Political and Debug. This comes early on purpose: a good-looking map is motivation for everything after it.
+The Atlas style from the [style tile](img/style-tile.svg), on the layered Canvas + SVG renderer: biome wash with soft blends, glowing shallows, code-drawn peaks, hills and trees, the settlement icon set, roads and sea routes, feature-coloured labels, frame, compass, scale bar. Style switcher with Atlas, Political and Debug. This comes early on purpose: a good-looking map is motivation for everything after it.
+
+**Done when:** a seed's map, side by side with reference map 3, looks like it belongs in the same atlas.
 
 ### M3: Real ground (M)
 
@@ -548,7 +596,7 @@ Naming languages with translations, event prose with variety, full city pages, i
 
 ### M6: Polish (M)
 
-Relief style, Legends browser, history playback animation, performance work, a phone-friendly layout.
+Storybook, Classic atlas and Relief styles, Legends browser, history playback animation, performance work, a phone-friendly layout.
 
 ---
 
@@ -563,6 +611,7 @@ Each of these is fun, and each is a rabbit hole. They wait until M5 ships.
 | Ocean currents, seasons, monsoons | Marginal visual gain; this is the old wind trap in a new hat |
 | History reshaping the land (deforestation, blighted war zones, enchanted forests) | Lovely, but needs the history sim mature first |
 | City and dungeon maps | A separate generator in its own right |
+| Painted style (after the Sword Coast map) | Textures everywhere; the most work of any style for the least new information |
 | AI storyteller (LLM rewrites a city page from its facts) | Open question below |
 | Cloud saves and sharing | Not needed while it's a personal tool |
 
@@ -575,7 +624,8 @@ Each of these is fun, and each is a rabbit hole. They wait until M5 ships.
 | Tuning rabbit hole, round two | Fixed-pass stages only; "looks right" checklists; time-box |
 | History is samey | Chronicle review across 10 seeds per change; novelty in importance; beasts, disasters and schisms add variety |
 | History sim grows into a monster | Add one system at a time; a system must produce events you can see in the UI to be worth keeping |
-| SVG too slow at 16k+ cells | Rasterise static layers (see 5) |
+| Map too slow with packed forests | Terrain and glyphs on cached canvas layers, SVG only for what changes or is clicked (see 5) |
+| Glyphs look like clip art | Code-drawn peaks and trees tuned side by side against reference map 3 |
 | Saved worlds break when the generator changes | World files store everything, not just the seed; share links carry the generator version |
 | IP in exports | Generic and SRD (CC-BY) creatures and terms only |
 
@@ -585,7 +635,7 @@ Each of these is fun, and each is a rabbit hole. They wait until M5 ships.
 
 1. ~~**Region or whole planet?**~~ **Decided 20 Dec 2026: one big region** (DF-style). A planet stays in the backlog; it would mostly affect the mesh and the renderer.
 2. **AI storyteller?** Procedural text first. Later, an opt-in button could send a city's facts to Claude to write a richer story, cached in the world file. It needs an API key and costs a little per click.
-3. **Map references:** two or three maps you love would pin down the Atlas style.
+3. ~~**Map references**~~ **Answered 20 Dec 2026:** four maps, see [5. The map](#5-the-map). Atlas is built from them.
 4. **Races:** is the default seven right? Add or drop any?
 5. **History length:** is 500 years a good default?
 
