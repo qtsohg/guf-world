@@ -630,6 +630,15 @@ The Atlas style from the [style tile](img/style-tile.svg): named regions with th
 
 **Done when:** a seed's map, side by side with the Faerûn map, looks like it belongs in the same atlas.
 
+**Review notes on the style tile (qtsohg, 21 Dec 2026).** Mountains, rivers, roads and lines work. It still reads as "generated from shapes" rather than hand-drawn, mostly in the forests: an oval outline and one pattern repeating everywhere. Fixes to try first in M2:
+
+- **Real outlines.** Shapes come from the actual cells, so forests get lobes, fingers up valleys, clearings and ragged edges, never ovals.
+- **No tiled patterns.** Texture is stamped, not tiled: many hand-drawn stamp variants (canopy clumps, rock, dunes, reeds) placed by blue-noise sampling with random size, rotation and tone, denser toward a forest's edge.
+- **Tone variation inside a region.** Low-frequency noise shifts each region's colour, like uneven watercolour, with darker rims and inner shadows.
+- **Wobble and line weight.** A little noise on every edge and stroke, and line width that varies along the line like pen pressure.
+- **Paper.** A grain and stain layer over everything.
+- **Paint on canvas, click on SVG.** If texture needs real brush work, the visible terrain moves to a canvas layer, and each region keeps an invisible SVG shape for hover and click.
+
 ### M3: Real ground (M)
 
 Tectonic plates and boundary types, hotspots and volcanoes, lakes and salt flats, light erosion, three wind bands, biome overrides, resources and strategic sites, the geology record. Hachures and spur ridges driven by real elevation. Debug layers for plates, wind, humidity, temperature, flow. Swaps in behind the M1 seams.
