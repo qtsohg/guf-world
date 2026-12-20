@@ -1,0 +1,216 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 816" width="1200" height="816" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <path id="land" d="M 140 180 C 200 120, 320 110, 400 140 C 470 165, 520 120, 600 130 C 690 140, 760 200, 740 280 C 725 340, 785 380, 750 450 C 720 520, 620 565, 540 545 C 470 528, 430 578, 350 562 C 260 545, 200 500, 180 430 C 165 380, 100 350, 110 280 C 115 230, 100 210, 140 180 Z"/>
+    <path id="isle" d="M 70 520 C 90 498, 132 505, 136 530 C 140 556, 100 572, 80 556 C 64 545, 60 532, 70 520 Z"/>
+    <clipPath id="landclip"><use href="#land"/></clipPath>
+    <symbol id="mtn" viewBox="-16 -14 32 26" overflow="visible">
+      <path d="M -15 10 L 0 -12 L 15 10" fill="#efe3c4" stroke="#3b2f22" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M 0 -12 L 4 -2 L 2 4 L 6 10" fill="none" stroke="#3b2f22" stroke-width="1"/>
+      <path d="M 3 -4 L 13 9 M 6 -1 L 11 5" stroke="#3b2f22" stroke-width="0.6" opacity="0.7"/>
+    </symbol>
+    <symbol id="tree" viewBox="-6 -8 12 14" overflow="visible">
+      <circle cx="0" cy="-2" r="5" fill="#cfd8a8" stroke="#3b2f22" stroke-width="1"/>
+      <path d="M 0 3 L 0 6" stroke="#3b2f22" stroke-width="1"/>
+    </symbol>
+    <symbol id="castle" viewBox="-9 -10 18 18" overflow="visible">
+      <path d="M -8 7 L -8 -5 L -5 -5 L -5 -2 L -2 -2 L -2 -8 L 2 -8 L 2 -2 L 5 -2 L 5 -5 L 8 -5 L 8 7 Z" fill="#fff8e6" stroke="#2a1f16" stroke-width="1.4"/>
+    </symbol>
+    <symbol id="town" viewBox="-6 -6 12 12" overflow="visible">
+      <circle r="5" fill="#fff8e6" stroke="#2a1f16" stroke-width="1.5"/><circle r="1.8" fill="#2a1f16"/>
+    </symbol>
+    <symbol id="ruin" viewBox="-7 -7 14 14" overflow="visible">
+      <path d="M -6 6 L -6 -3 L -3 -5 L -2 0 L 1 -2 L 2 6 M 3 6 L 4 1 L 6 2 L 6 6" fill="none" stroke="#2a1f16" stroke-width="1.4"/>
+    </symbol>
+    <path id="ridge" d="M 450 190 C 490 212, 540 240, 610 272"/>
+    <pattern id="paper" width="6" height="6" patternUnits="userSpaceOnUse">
+      <rect width="6" height="6" fill="#f2e6c9"/><circle cx="1" cy="2" r="0.4" fill="#d9c79f"/><circle cx="4" cy="5" r="0.3" fill="#d9c79f"/>
+    </pattern>
+  </defs>
+
+  <!-- app chrome -->
+  <rect width="1200" height="816" fill="#1d1f24"/>
+  <rect x="0" y="0" width="1200" height="48" fill="#2a2d34"/>
+  <text x="18" y="30" fill="#f3e9d2" font-size="17" font-weight="bold">Aerthos</text>
+  <text x="96" y="30" fill="#9aa0aa" font-size="13">seed 81723 · 16k cells · 800 years</text>
+  <g font-size="13" fill="#f3e9d2">
+    <rect x="610" y="11" width="98" height="26" rx="5" fill="#3a3e47"/><text x="625" y="29">New world</text>
+    <rect x="716" y="11" width="122" height="26" rx="5" fill="#3a3e47"/><text x="729" y="29">Re-roll history</text>
+    <rect x="846" y="11" width="118" height="26" rx="5" fill="#3a3e47"/><text x="858" y="29">Style: Atlas ▾</text>
+    <rect x="972" y="11" width="92" height="26" rx="5" fill="#3a3e47"/><text x="985" y="29">Export ▾</text>
+    <rect x="1072" y="11" width="112" height="26" rx="5" fill="#3a3e47"/><text x="1085" y="29">🔍 Search…</text>
+  </g>
+
+  <!-- map -->
+  <rect x="0" y="48" width="860" height="572" fill="#c9d9d6"/>
+  <g fill="none" stroke="#5a7f86">
+    <use href="#land" stroke-width="34" opacity="0.10"/>
+    <use href="#land" stroke-width="22" opacity="0.18"/>
+    <use href="#land" stroke-width="11" opacity="0.30"/>
+    <use href="#isle" stroke-width="22" opacity="0.15"/>
+    <use href="#isle" stroke-width="11" opacity="0.30"/>
+  </g>
+  <use href="#land" fill="url(#paper)" stroke="#2a1f16" stroke-width="2.2"/>
+  <use href="#isle" fill="url(#paper)" stroke="#2a1f16" stroke-width="2"/>
+
+  <!-- realm tints -->
+  <g clip-path="url(#landclip)">
+    <path d="M 0 48 L 445 48 L 440 140 C 430 200, 470 240, 450 300 C 430 360, 480 420, 450 480 L 465 620 L 0 620 Z" fill="#b5523b" opacity="0.13"/>
+    <path d="M 445 48 L 860 48 L 860 620 L 465 620 L 450 480 C 480 420, 430 360, 450 300 C 470 240, 430 200, 440 140 Z" fill="#3b6fb5" opacity="0.12"/>
+  </g>
+  <path d="M 440 140 C 430 200, 470 240, 450 300 C 430 360, 480 420, 450 480 L 462 552" fill="none" stroke="#7a2a1a" stroke-width="2" stroke-dasharray="7 4" opacity="0.8"/>
+
+  <!-- forests -->
+  <g>
+    <use href="#tree" x="226" y="290" width="12" height="14"/><use href="#tree" x="240" y="300" width="12" height="14"/>
+    <use href="#tree" x="214" y="306" width="12" height="14"/><use href="#tree" x="256" y="292" width="12" height="14"/>
+    <use href="#tree" x="232" y="318" width="12" height="14"/><use href="#tree" x="250" y="314" width="12" height="14"/>
+    <use href="#tree" x="268" y="306" width="12" height="14"/><use href="#tree" x="200" y="322" width="12" height="14"/>
+    <use href="#tree" x="610" y="420" width="12" height="14"/><use href="#tree" x="626" y="430" width="12" height="14"/>
+    <use href="#tree" x="642" y="418" width="12" height="14"/><use href="#tree" x="618" y="444" width="12" height="14"/>
+    <use href="#tree" x="636" y="452" width="12" height="14"/><use href="#tree" x="656" y="436" width="12" height="14"/>
+  </g>
+  <!-- desert stipple in rain shadow -->
+  <g fill="#8a7650">
+    <circle cx="640" cy="330" r="0.9"/><circle cx="652" cy="342" r="0.9"/><circle cx="664" cy="328" r="0.9"/><circle cx="676" cy="350" r="0.9"/>
+    <circle cx="690" cy="336" r="0.9"/><circle cx="660" cy="360" r="0.9"/><circle cx="700" cy="362" r="0.9"/><circle cx="684" cy="372" r="0.9"/>
+    <circle cx="646" cy="372" r="0.9"/><circle cx="712" cy="346" r="0.9"/><circle cx="670" cy="384" r="0.9"/><circle cx="696" cy="390" r="0.9"/>
+  </g>
+  <!-- river -->
+  <path d="M 505 305 C 485 350, 525 380, 505 420 S 528 500, 540 545" fill="none" stroke="#4d7380" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- mountains (sorted back to front) -->
+  <g>
+    <use href="#mtn" x="402" y="200" width="32" height="26"/>
+    <use href="#mtn" x="428" y="214" width="36" height="30"/>
+    <use href="#mtn" x="454" y="230" width="40" height="32"/>
+    <use href="#mtn" x="482" y="246" width="44" height="34"/>
+    <use href="#mtn" x="470" y="268" width="30" height="24"/>
+    <use href="#mtn" x="512" y="266" width="40" height="32"/>
+    <use href="#mtn" x="540" y="284" width="34" height="28"/>
+    <use href="#mtn" x="566" y="298" width="28" height="22"/>
+  </g>
+  <text font-family="Georgia, serif" font-style="italic" font-size="13" fill="#3b2f22" letter-spacing="2"><textPath href="#ridge" startOffset="22%">The Ironspine</textPath></text>
+
+  <!-- settlements -->
+  <use href="#castle" x="290" y="250" width="18" height="18"/>
+  <text x="312" y="266" font-family="Georgia, serif" font-size="14" font-weight="bold" fill="#2a1f16">Vael's Crown</text>
+  <use href="#town" x="216" y="424" width="12" height="12"/>
+  <text x="232" y="435" font-family="Georgia, serif" font-size="12" fill="#2a1f16">Ashford</text>
+  <use href="#castle" x="596" y="196" width="18" height="18"/>
+  <text x="618" y="212" font-family="Georgia, serif" font-size="14" font-weight="bold" fill="#2a1f16">Kazrum Hold</text>
+  <use href="#ruin" x="372" y="392" width="14" height="14"/>
+  <text x="390" y="404" font-family="Georgia, serif" font-style="italic" font-size="12" fill="#5a4a38">ruins of Old Tarn</text>
+  <circle cx="522" cy="470" r="13" fill="none" stroke="#e0b040" stroke-width="3"/>
+  <use href="#town" x="516" y="464" width="12" height="12"/>
+  <text x="540" y="475" font-family="Georgia, serif" font-size="13" font-weight="bold" fill="#2a1f16">Deepford</text>
+  <!-- battle marker for the selected year -->
+  <g transform="translate(452 350)" stroke="#9b1c1c" stroke-width="2.4" stroke-linecap="round">
+    <path d="M -7 -7 L 7 7 M 7 -7 L -7 7"/>
+  </g>
+  <text x="414" y="374" font-size="11" fill="#9b1c1c" font-weight="bold">Battle of Ashen Ford, 412</text>
+
+  <!-- realm and sea labels -->
+  <text x="160" y="210" font-family="Georgia, serif" font-size="18" letter-spacing="6" fill="#7a2a1a" opacity="0.85">KINGDOM OF VAEL</text>
+  <text x="560" y="168" font-family="Georgia, serif" font-size="16" letter-spacing="5" fill="#1f4f8a" opacity="0.85">THE DEEPHOLDS</text>
+  <text x="640" y="596" font-family="Georgia, serif" font-style="italic" font-size="16" letter-spacing="3" fill="#2f5560">The Sunless Sea</text>
+
+  <!-- cartouche + compass -->
+  <rect x="14" y="62" width="154" height="54" fill="#f2e6c9" stroke="#2a1f16" stroke-width="1.5"/>
+  <rect x="18" y="66" width="146" height="46" fill="none" stroke="#2a1f16" stroke-width="0.6"/>
+  <text x="91" y="91" text-anchor="middle" font-family="Georgia, serif" font-size="20" letter-spacing="4" fill="#2a1f16">AERTHOS</text>
+  <text x="91" y="106" text-anchor="middle" font-family="Georgia, serif" font-style="italic" font-size="10" fill="#5a4a38">as it stood in the year 412</text>
+  <g transform="translate(800 124)">
+    <circle r="26" fill="none" stroke="#2a1f16" stroke-width="1"/>
+    <path d="M 0 -32 L 6 0 L 0 32 L -6 0 Z" fill="#2a1f16"/>
+    <path d="M -32 0 L 0 -6 L 32 0 L 0 6 Z" fill="#f2e6c9" stroke="#2a1f16"/>
+    <text y="-36" text-anchor="middle" font-family="Georgia, serif" font-size="11" fill="#2a1f16">N</text>
+  </g>
+  <g transform="translate(40 600)" font-size="10" fill="#2a1f16">
+    <rect width="40" height="5" fill="#2a1f16"/><rect x="40" width="40" height="5" fill="#f2e6c9" stroke="#2a1f16"/>
+    <text y="-4">0</text><text x="74" y="-4">100 mi</text>
+  </g>
+
+  <!-- right panel: year -->
+  <rect x="860" y="48" width="340" height="572" fill="#24272e"/>
+  <rect x="872" y="60" width="316" height="196" rx="8" fill="#2e323a"/>
+  <text x="886" y="86" fill="#f3e9d2" font-size="16" font-weight="bold">Year 412</text>
+  <text x="962" y="86" fill="#e0b040" font-size="12">Age of Iron Crowns</text>
+  <text x="886" y="106" fill="#9aa0aa" font-size="11">Key events · showing top 4 of 37</text>
+  <g font-size="12" fill="#e6e1d6">
+    <text x="886" y="132">★★★ Vael and the Deepholds go to war over</text>
+    <text x="912" y="148" fill="#b8b2a6">the Ironspine copper mines</text>
+    <text x="886" y="172">★★★ Battle of Ashen Ford: King Orrin falls</text>
+    <text x="886" y="196">★★  Deepford besieged, the Copper Kettle burns</text>
+    <text x="886" y="220">★    The dragon Vyrmathax is sighted in the</text>
+    <text x="912" y="236" fill="#b8b2a6">northern peaks</text>
+  </g>
+
+  <!-- right panel: city -->
+  <rect x="872" y="266" width="316" height="342" rx="8" fill="#2e323a"/>
+  <text x="886" y="292" fill="#f3e9d2" font-size="16" font-weight="bold">Deepford</text>
+  <text x="966" y="292" fill="#9aa0aa" font-size="11">town · 4,200 · dwarves, humans</text>
+  <text x="886" y="316" fill="#e0b040" font-size="12" font-weight="bold">Why it's here</text>
+  <g font-size="12" fill="#e6e1d6">
+    <text x="886" y="334">Founded 288 by miners from Kazrum Hold at the</text>
+    <text x="886" y="350">only ford on the Silverrun below the copper hills.</text>
+  </g>
+  <text x="886" y="374" fill="#e0b040" font-size="12" font-weight="bold">Key moments</text>
+  <g font-size="12" fill="#e6e1d6">
+    <text x="886" y="392">302  Stone bridge built; trade road to Vael</text>
+    <text x="886" y="408">355  Plague arrives with river barges</text>
+    <text x="886" y="424">412  Besieged in the Ironspine War</text>
+    <text x="886" y="440">419  Taken by Vael; dwarves keep the mines</text>
+  </g>
+  <text x="886" y="464" fill="#e0b040" font-size="12" font-weight="bold">Inns</text>
+  <g font-size="12" fill="#e6e1d6">
+    <text x="886" y="482">The Drowned Lantern ★★★  (Mira Thornbeck)</text>
+    <text x="886" y="498" fill="#b8b2a6">Rumour: the old Kettle's cellar was never</text>
+    <text x="886" y="514" fill="#b8b2a6">found after the fire…</text>
+  </g>
+  <text x="886" y="538" fill="#e0b040" font-size="12" font-weight="bold">Hooks</text>
+  <g font-size="12" fill="#e6e1d6">
+    <text x="886" y="556">• Orrin's crown was lost at Ashen Ford</text>
+    <text x="886" y="572">• Old Tarn's ruins: razed 214, never resettled</text>
+  </g>
+  <rect x="886" y="582" width="132" height="20" rx="4" fill="#3a3e47"/><text x="896" y="596" font-size="11" fill="#f3e9d2">Full history · Export</text>
+
+  <!-- timeline -->
+  <rect x="0" y="620" width="1200" height="160" fill="#1d1f24"/>
+  <g font-size="11" fill="#1d1f24">
+    <rect x="70" y="704" width="162" height="22" fill="#6b7a8f"/><text x="78" y="719">Dawn</text>
+    <rect x="232" y="704" width="243" height="22" fill="#7f9a6b"/><text x="240" y="719">Age of Founding</text>
+    <rect x="475" y="704" width="297" height="22" fill="#c59a4a"/><text x="483" y="719">Age of Iron Crowns</text>
+    <rect x="772" y="704" width="108" height="22" fill="#a65b4f"/><text x="778" y="719">Dragon Winter</text>
+    <rect x="880" y="704" width="270" height="22" fill="#8a7fa6"/><text x="888" y="719">The Long Peace</text>
+  </g>
+  <g stroke="#e6e1d6" stroke-width="2" stroke-linecap="round">
+    <line x1="110" y1="700" x2="110" y2="688"/><line x1="180" y1="700" x2="180" y2="680"/><line x1="260" y1="700" x2="260" y2="670"/>
+    <line x1="300" y1="700" x2="300" y2="690"/><line x1="358" y1="700" x2="358" y2="676"/><line x1="410" y1="700" x2="410" y2="684"/>
+    <line x1="470" y1="700" x2="470" y2="660"/><line x1="530" y1="700" x2="530" y2="686"/><line x1="586" y1="700" x2="586" y2="674"/>
+    <line x1="626" y1="700" x2="626" y2="652"/><line x1="640" y1="700" x2="640" y2="664"/><line x1="700" y1="700" x2="700" y2="682"/>
+    <line x1="790" y1="700" x2="790" y2="656"/><line x1="820" y1="700" x2="820" y2="670"/><line x1="860" y1="700" x2="860" y2="684"/>
+    <line x1="960" y1="700" x2="960" y2="690"/><line x1="1050" y1="700" x2="1050" y2="682"/><line x1="1120" y1="700" x2="1120" y2="692"/>
+  </g>
+  <line x1="626" y1="640" x2="626" y2="732" stroke="#e0b040" stroke-width="3"/>
+  <circle cx="626" cy="640" r="7" fill="#e0b040"/>
+  <text x="626" y="752" text-anchor="middle" font-size="13" font-weight="bold" fill="#e0b040">412</text>
+  <g font-size="11" fill="#9aa0aa">
+    <text x="70" y="752">0</text><text x="1150" y="752" text-anchor="end">800 · now</text>
+  </g>
+  <circle cx="34" cy="715" r="16" fill="#3a3e47"/><path d="M 28 706 L 42 715 L 28 724 Z" fill="#f3e9d2"/>
+  <rect x="1160" y="703" width="30" height="24" rx="4" fill="#3a3e47"/><text x="1166" y="720" font-size="12" fill="#f3e9d2">▸|</text>
+
+  <!-- callouts -->
+  <g font-size="13" font-weight="bold" fill="#ff5fa2">
+    <circle cx="660" cy="650" r="11" fill="#ff5fa2"/><text x="656" y="655" fill="#fff">1</text>
+    <text x="676" y="655">Drag to any year. Spikes = big events, bands = eras</text>
+    <circle cx="1170" cy="96" r="11" fill="#ff5fa2"/><text x="1166" y="101" fill="#fff">2</text>
+    <circle cx="1170" cy="292" r="11" fill="#ff5fa2"/><text x="1166" y="297" fill="#fff">3</text>
+    <circle cx="836" cy="14" r="10" fill="#ff5fa2"/><text x="832" y="19" fill="#fff">4</text>
+  </g>
+  <rect x="0" y="776" width="1200" height="40" fill="#15171b"/>
+  <g font-size="13" fill="#ff8fbf">
+    <text x="18" y="801"><tspan font-weight="bold">2</tspan>  Only the key events for the chosen year</text>
+    <text x="330" y="801"><tspan font-weight="bold">3</tspan>  Click any city: why it's here, its story, best inns, D&amp;D hooks</text>
+    <text x="830" y="801"><tspan font-weight="bold">4</tspan>  Re-roll history, keep the same land</text>
+  </g>
+</svg>
