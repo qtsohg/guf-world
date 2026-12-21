@@ -39,7 +39,19 @@ describe.each(worlds.map((w) => [w.settings.seed, w] as const))('world %s', (_se
     for (const e of h.events) {
       for (const a of e.actors) {
         const table =
-          a.ref.kind === 'settlement' ? h.settlements : a.ref.kind === 'realm' ? h.realms : a.ref.kind === 'figure' ? h.figures : world.peoples.cultures;
+          a.ref.kind === 'settlement'
+            ? h.settlements
+            : a.ref.kind === 'realm'
+              ? h.realms
+              : a.ref.kind === 'figure'
+                ? h.figures
+                : a.ref.kind === 'beast'
+                  ? h.beasts
+                  : a.ref.kind === 'artifact'
+                    ? h.artifacts
+                    : a.ref.kind === 'faith'
+                      ? h.faiths
+                      : world.peoples.cultures;
         expect(table[a.ref.id], `${e.type} ${a.role}`).toBeDefined();
       }
       if (e.place) expect(e.place.cell).toBeLessThan(world.mesh.count);

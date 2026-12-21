@@ -33,9 +33,22 @@ export type EventType =
   | 'wildfire'
   | 'winter'
   | 'star.fell'
-  | 'settlement.destroyed';
+  | 'settlement.destroyed'
+  // M4 part 3: beasts, heroes, artifacts and faith.
+  | 'beast.arrived'
+  | 'beast.raid'
+  | 'beast.slain'
+  | 'beast.died'
+  | 'hero.fell'
+  | 'artifact.made'
+  | 'artifact.taken'
+  | 'artifact.lost'
+  | 'artifact.found'
+  | 'faith.founded'
+  | 'temple.built'
+  | 'faith.schism';
 
-export type EntityKind = 'settlement' | 'realm' | 'culture' | 'figure';
+export type EntityKind = 'settlement' | 'realm' | 'culture' | 'figure' | 'beast' | 'artifact' | 'faith';
 
 /** How a realm is ruled, and so how its rulers follow one another (DESIGN.md §4.9 Politics). */
 export type Government = 'monarchy' | 'clan-kingdom' | 'elective' | 'council';
@@ -54,12 +67,12 @@ export interface Figure {
   epithet: string;
   culture: number;
   realm: number;
-  role: 'ruler' | 'claimant' | 'general';
+  role: 'ruler' | 'claimant' | 'general' | 'hero' | 'artisan' | 'villain';
   born: number;
   /** Year they die of old age unless something gets them first. Not shown; drawn once at birth. */
   fated: number;
   died: number | null;
-  deathCause: '' | 'age' | 'battle' | 'murder' | 'deposed' | 'plague' | 'disaster';
+  deathCause: '' | 'age' | 'battle' | 'murder' | 'deposed' | 'plague' | 'disaster' | 'beast' | 'slain';
   traits: Trait[];
   /** Parent figure, or -1. */
   parent: number;
@@ -111,6 +124,8 @@ export interface Settlement {
   ruined: number | null;
   /** Population sampled every POP_STEP years from `founded`, rounded. */
   population: number[];
+  /** The faith of its temple over time; empty until it has one. */
+  temple: { year: number; faith: number; event: number }[];
 }
 
 export interface Realm {
@@ -169,6 +184,58 @@ export interface History {
   scars: Scar[];
   /** Ages of history, split where the world changed, each named from the event that began it. */
   eras: Era[];
+  beasts: Beast[];
+  artifacts: Artifact[];
+  faiths: Faith[];
+}
+
+export type BeastKind = 'dragon' | 'giant' | 'troll' | 'hydra' | 'lich';
+
+/** A great beast in the spirit of Dwarf Fortress' megabeasts (DESIGN.md §4.8): lairs, raids, hoards. */
+export interface Beast {
+  id: number;
+  kind: BeastKind;
+  /** "Vorthax the Red" */
+  name: string;
+  lair: number;
+  arrived: number;
+  died: number | null;
+  /** The hero who slew it, or -1. */
+  slainBy: number;
+  /** For a lich: the sorcerer it was, or -1. */
+  villain: number;
+  event: number;
+}
+
+export type ArtifactKind = 'sword' | 'axe' | 'hammer' | 'spear' | 'shield' | 'helm' | 'crown' | 'ring' | 'amulet' | 'staff' | 'horn';
+
+/** A named treasure: made, carried, taken, lost and found (DESIGN.md §4.9 Entities). */
+export interface Artifact {
+  id: number;
+  name: string;
+  kind: ArtifactKind;
+  made: number;
+  /** The artisan who made it. */
+  maker: number;
+  event: number;
+  /** Who or what has held it, each change backed by an event. `ruin`, `lair` and `field` (a battlefield cell) mean lost there: a treasure hook. */
+  holders: { year: number; kind: 'realm' | 'beast' | 'ruin' | 'lair' | 'field'; id: number; event: number }[];
+}
+
+/** A faith: founded with a people, spread by temples along the trade roads, split by schisms. */
+export interface Faith {
+  id: number;
+  /** "the Church of Aurel" */
+  name: string;
+  deity: string;
+  domain: string;
+  culture: number;
+  founded: number;
+  /** The faith it broke from, or -1. */
+  parent: number;
+  /** Where it began. */
+  cell: number;
+  event: number;
 }
 
 /** Land a disaster changed: ash downwind of a volcano, burnt woodland, a crater lake. */

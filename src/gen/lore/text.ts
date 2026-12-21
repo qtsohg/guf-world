@@ -52,6 +52,8 @@ const DEATH: Record<string, string> = {
   deposed: 'lost the throne when the realm fell',
   plague: 'died of the plague',
   disaster: 'perished in the disaster',
+  beast: 'was slain by a beast',
+  slain: 'was slain',
 };
 
 const DESTROYED: Record<string, string> = {
@@ -59,8 +61,16 @@ const DESTROYED: Record<string, string> = {
   drowned: 'was swept into the sea by',
   burned: 'burned to the ground in',
   struck: 'was blotted out by',
+  ravaged: 'was laid waste by',
   shaken: 'was shaken to rubble by',
 };
+
+const BEAST_A: Record<string, string> = { dragon: 'a dragon', giant: 'a giant', troll: 'a troll', hydra: 'a hydra', lich: 'a lich' };
+const KIND_A: Record<string, string> = {
+  sword: 'a sword', axe: 'an axe', hammer: 'a war-hammer', spear: 'a spear', shield: 'a shield', helm: 'a helm',
+  crown: 'a crown', ring: 'a ring', amulet: 'an amulet', staff: 'a staff', horn: 'a horn',
+};
+const PEOPLE: Record<string, string> = { human: 'humans', dwarf: 'dwarves', elf: 'elves' };
 
 const up = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
@@ -166,6 +176,37 @@ export function describeEvent(e: HistEvent): string {
         : 'A star fell from the sky, leaving a crater; smiths still seek its star-metal.';
     case 'settlement.destroyed':
       return `${s('name')} ${DESTROYED[s('how')] ?? 'was destroyed by'} ${s('disaster')}; it is a ruin to this day.`;
+    case 'beast.arrived':
+      if (s('kind') === 'lich') return `${s('villain')}, a sorcerer who sought to cheat death, rose as a lich in the ruins of ${s('ruin')}: ${s('beast')}.`;
+      return `${s('beast')}${s('beast').toLowerCase().includes(s('kind')) ? '' : `, ${BEAST_A[s('kind')] ?? 'a beast'},`} made a lair ${Number(f.km) < 20 ? `by ${s('near')}` : `${n('km')} km from ${s('near')}`}.`;
+    case 'beast.raid':
+      return `${s('beast')} fell upon ${s('name')}; ${n('deaths')} died.`;
+    case 'beast.slain':
+      return `${s('hero')} of the ${s('realm')} slew ${s('beast')}${Number(f.treasures) ? ` and won back ${n('treasures')} ${Number(f.treasures) === 1 ? 'treasure' : 'treasures'} from its hoard` : ''}.`;
+    case 'beast.died':
+      return `${s('beast')} died in its lair, old and unslain${Number(f.treasures) ? `; its hoard of ${n('treasures')} ${Number(f.treasures) === 1 ? 'treasure lies' : 'treasures lie'} there still` : ''}.`;
+    case 'hero.fell':
+      return `${s('hero')} of the ${s('realm')} set out to slay ${s('beast')}, and never came back.`;
+    case 'artifact.made':
+      return `${s('maker')}, a master of ${s('town')}, made ${s('artifact')}${s('artifact').toLowerCase().includes(s('kind')) ? '' : `, ${KIND_A[s('kind')] ?? 'a treasure'}`}${Number(f.starMetal) ? ' of star-metal from the fallen star' : ''}, for the ${s('realm')}.`;
+    case 'artifact.taken':
+      return `${up(s('artifact'))} was carried off from ${s('town')} by ${/^[A-Z]/.test(s('taker')) && !s('taker').includes(' of ') ? s('taker') : `the ${s('taker')}`}.`;
+    case 'artifact.lost':
+      return s('how') === 'battle'
+        ? `${up(s('artifact'))} was lost on the field at the ${s('place')}, where its bearer fell.`
+        : `${up(s('artifact'))} was lost in the ruins of ${s('place')}.`;
+    case 'artifact.found':
+      return s('hero')
+        ? `${s('hero')} brought ${s('artifact')} out of ${s('place')} for the ${s('finder')}.`
+        : `The ${s('finder')} recovered ${s('artifact')} from ${s('place')}.`;
+    case 'faith.founded':
+      return `The ${PEOPLE[s('race')] ?? 'people'} worshipped ${s('deity')}, god of ${s('domain')}: ${s('faith')}.`;
+    case 'temple.built':
+      return Number(f.rededicated)
+        ? `${s('name')} turned to ${s('faith')}${s('from') ? `, brought by traders from ${s('from')}` : ''}.`
+        : `${s('name')} raised a temple to ${s('deity')}${s('from') ? `, whose faith came with traders from ${s('from')}` : ''}.`;
+    case 'faith.schism':
+      return `Around ${s('seat')}, ${n('temples')} temples broke with ${s('parent')} and founded ${s('faith')}.`;
     case 'capital.moved':
       return `With ${s('from')} lost, the ${s('realm')} moved its seat to ${s('to')}.`;
   }

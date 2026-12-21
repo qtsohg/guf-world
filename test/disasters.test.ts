@@ -34,11 +34,12 @@ describe.each(worlds.map((w) => [w.settings.seed, w] as const))('world %s', (_se
     }
   });
 
-  it('leaves a town it destroys as a ruin, caused by the disaster', () => {
+  it('leaves a town it destroys as a ruin, caused by the disaster or the beast', () => {
     for (const e of h.events.filter((x) => x.type === 'settlement.destroyed')) {
       const s = h.settlements[e.place!.settlement!]!;
       expect(s.ruined).toBe(e.year);
-      expect(DISASTERS.has(h.events[e.causes[0]!]!.type)).toBe(true);
+      const cause = h.events[e.causes[0]!]!.type;
+      expect(DISASTERS.has(cause) || cause === 'beast.raid').toBe(true);
     }
   });
 

@@ -1,6 +1,7 @@
+import { useContext } from 'react';
 import type { WorldApi } from '../gen/api';
 import { MOOD_COLOUR, MOOD_LABEL, capFirst } from './eras';
-import { EventRow, Person, Realm } from './Panels';
+import { EventRow, Nav, Person, Realm } from './Panels';
 
 interface Props {
   api: WorldApi;
@@ -18,6 +19,8 @@ interface Props {
  */
 export function HistoryBook({ api, year, onClose, onYear, onTown, onFocus }: Props) {
   const book = api.historyBook();
+  const nav = useContext(Nav);
+  const KIND: Record<string, string> = { dragon: 'dragon', giant: 'giant', troll: 'troll', hydra: 'hydra', lich: 'lich' };
   const go = (y: number) => {
     onYear(y);
     onClose();
@@ -99,7 +102,82 @@ export function HistoryBook({ api, year, onClose, onYear, onTown, onFocus }: Pro
               </ul>
             </>
           )}
-          <p className="hint">Beasts, heroes and artifacts join this book in the next part of the deep history.</p>
+          {book.beasts.length > 0 && (
+            <>
+              <h3>Beasts</h3>
+              <ul className="plain things">
+                {book.beasts.map((b) => (
+                  <li key={b.id}>
+                    <button className="person" onClick={() => nav.onBeast(b.id)}>
+                      {b.name}
+                    </button>{' '}
+                    <span className="muted">
+                      {KIND[b.kind]}, {b.arrived}–{b.died ?? ''}
+                      {b.raids ? `, ${b.raids} raids` : ''}
+                    </span>
+                    <br />
+                    <span className="known">
+                      {b.slainBy ? (
+                        <>
+                          Slain by <Person api={api} id={b.slainBy.id} /> in {b.died}.
+                        </>
+                      ) : b.died !== null ? (
+                        `Died old and unslain in ${b.died}.`
+                      ) : (
+                        'Still lairs in the wild.'
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {book.artifacts.length > 0 && (
+            <>
+              <h3>Treasures</h3>
+              <ul className="plain things">
+                {book.artifacts.map((a) => (
+                  <li key={a.id} className={a.lost ? 'lost' : ''}>
+                    <button className="person" onClick={() => nav.onArtifact(a.id)}>
+                      {capFirst(a.name)}
+                    </button>{' '}
+                    <span className="muted">
+                      {a.kind}, made {a.made}
+                    </span>
+                    <br />
+                    <span className="known">{capFirst(a.where)}.</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {book.faiths.length > 0 && (
+            <>
+              <h3>Faiths</h3>
+              <ul className="plain things">
+                {book.faiths.map((f) => (
+                  <li key={f.id}>
+                    <strong>{capFirst(f.name)}</strong>{' '}
+                    <span className="muted">
+                      {f.deity}, god of {f.domain}; {f.temples} {f.temples === 1 ? 'temple' : 'temples'}
+                    </span>
+                    {f.parent && (
+                      <>
+                        <br />
+                        <span className="known">
+                          Broke from {f.parent.name} in{' '}
+                          <button className="year-link" onClick={() => go(f.founded)}>
+                            {f.founded}
+                          </button>
+                          .
+                        </span>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </section>
       </div>
     </div>

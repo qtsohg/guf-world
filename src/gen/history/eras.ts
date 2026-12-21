@@ -44,6 +44,10 @@ export function computeEras(h: History): Era[] {
   for (let y = 1; y <= years; y++) warsBy[y] = warsBy[y]! + warsBy[y - 1]!;
   const warsIn = (a: number, b: number) => warsBy[Math.min(years, b)]! - warsBy[Math.max(0, a)]!;
 
+  // How many times each beast raided, so a beast that terrorised the land can open an age.
+  const raids = new Map<number, number>();
+  for (const e of events) if (e.type === 'beast.raid') raids.set(e.actors[0]!.ref.id, (raids.get(e.actors[0]!.ref.id) ?? 0) + 1);
+
   const turns: Turn[] = [];
   for (const e of events) {
     if (e.year < minLen / 2 || e.year > years - minLen / 2) continue;
@@ -70,6 +74,9 @@ export function computeEras(h: History): Era[] {
         mood = 'war';
         weight = 0.4 + Math.min(0.6, len / 30);
       }
+    } else if (e.type === 'beast.arrived' && (raids.get(e.actors[0]!.ref.id) ?? 0) >= 5) {
+      mood = 'ruin';
+      weight = 0.5 + Math.min(0.5, (raids.get(e.actors[0]!.ref.id) ?? 0) / 20);
     } else if (e.type === 'peace' && Number(e.facts.years ?? 0) >= 8 && warsIn(e.year + 1, e.year + minLen + 10) <= 1) {
       mood = 'peace';
       weight = 0.5 + Math.min(0.4, Number(e.facts.years) / 40);
@@ -96,7 +103,7 @@ export function computeEras(h: History): Era[] {
     const t = bounds[i]!;
     const to = i + 1 < bounds.length ? bounds[i + 1]!.year - 1 : years - 1;
     const inside = events.filter((e) => e.year >= t.year && e.year <= to);
-    const { mood, name } = nameEra(t, inside, events, to - t.year + 1, i === 0);
+    const { mood, name } = nameEra(t, inside, events, to - t.year + 1, i === 0, eras[i - 1]?.name ?? '');
     const n = (used.get(name) ?? 0) + 1;
     used.set(name, n);
     eras.push({ id: i, name: n > 1 ? name.replace(/^the /, `the ${ordinal(n)} `) : name, from: t.year, to, event: t.event, mood });
@@ -106,7 +113,7 @@ export function computeEras(h: History): Era[] {
 
 const ordinal = (n: number) => ['', '', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'][n] ?? `${n}th`;
 
-function nameEra(t: Turn, inside: HistEvent[], events: HistEvent[], length: number, first: boolean): { mood: Mood; name: string } {
+function nameEra(t: Turn, inside: HistEvent[], events: HistEvent[], length: number, first: boolean, previous: string): { mood: Mood; name: string } {
   const wars = inside.filter((e) => e.type === 'war.declared').length;
   const perCentury = (wars / Math.max(1, length)) * 100;
   // One realm taking town after town makes it that realm's age.
@@ -119,7 +126,8 @@ function nameEra(t: Turn, inside: HistEvent[], events: HistEvent[], length: numb
     takers.set(a, (takers.get(a) ?? 0) + 1);
   }
   const [topTaker, topCount] = [...takers.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0] ?? ['', 0];
-  const rising = topCount >= 5 && topCount >= taken * 0.5;
+  // The same realm still rising is not a new age of its rise.
+  const rising = topCount >= 5 && topCount >= taken * 0.5 && !previous.endsWith(short(topTaker)) && !previous.includes(`${short(topTaker)} Ascendancy`);
 
   if (first) {
     if (rising) return { mood: 'rise', name: `the Rise of ${short(topTaker)}` };
@@ -135,6 +143,11 @@ function nameEra(t: Turn, inside: HistEvent[], events: HistEvent[], length: numb
     case 'war.declared':
       if (rising) return { mood: 'rise', name: `the Rise of ${short(topTaker)}` };
       return { mood: 'war', name: `the ${short(String(e.facts.attacker))}–${short(String(e.facts.defender))} Wars` };
+    case 'beast.arrived': {
+      const name = String(e.facts.beast);
+      const kind = String(e.facts.kind);
+      return { mood: 'ruin', name: kind === 'dragon' ? `the Shadow of ${name}` : kind === 'lich' ? `the Long Night of ${name}` : `the Terror of ${name}` };
+    }
     case 'peace':
       return { mood: 'peace', name: perCentury < 3 ? 'the Long Peace' : `the Peace of ${short(String(e.facts.defender))}` };
     case 'eruption':

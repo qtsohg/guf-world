@@ -301,6 +301,32 @@ export function drawAtlasYear(
     ctx.stroke();
   }
 
+  // Beast lairs: a claw mark in a dark ring, named when zoomed in.
+  for (const b of api.beastsAt(year)) {
+    const [x, y] = at(b.lair);
+    if (!visible(x, y)) continue;
+    ctx.fillStyle = 'rgba(243,233,210,0.85)';
+    ctx.strokeStyle = '#5a1f14';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(x, y, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    for (const dx of [-2.6, 0, 2.6]) {
+      ctx.moveTo(x + dx - 1.2, y - 3.6);
+      ctx.quadraticCurveTo(x + dx + 1.4, y, x + dx - 0.6, y + 3.6);
+    }
+    ctx.stroke();
+    if (overlay.zoom >= 1.6) {
+      ctx.font = 'italic 10px Georgia, serif';
+      ctx.fillStyle = '#5a1f14';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(b.name, x + 9, y);
+    }
+  }
+
   // Settlements.
   const list = api.settlementsAt(year);
   const order = [...list].sort((a, b) => a.population - b.population || a.id - b.id);

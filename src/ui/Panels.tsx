@@ -1,11 +1,18 @@
 import { createContext, useContext } from 'react';
-import type { EventView, FigurePage, RealmPage, RegionPage, SettlementPage, WorldApi } from '../gen/api';
+import type { ArtifactPage, BeastPage, EventView, FigurePage, RealmPage, RegionPage, SettlementPage, WorldApi } from '../gen/api';
 import { realmColour } from '../render/palette';
 
-/** Links to realm and figure pages, from anywhere in a panel. */
-export const Nav = createContext<{ onRealm: (id: number) => void; onFigure: (id: number) => void }>({
+/** Links to realm, figure, beast and treasure pages, from anywhere in a panel. */
+export const Nav = createContext<{
+  onRealm: (id: number) => void;
+  onFigure: (id: number) => void;
+  onBeast: (id: number) => void;
+  onArtifact: (id: number) => void;
+}>({
   onRealm: () => {},
   onFigure: () => {},
+  onBeast: () => {},
+  onArtifact: () => {},
 });
 
 const REASON_LABEL: Record<string, string> = {
@@ -25,12 +32,14 @@ interface EventRowProps {
   here?: number;
   /** The person whose page this is, so their own events don't link to them. */
   hereFigure?: number;
+  hereBeast?: number;
+  hereArtifact?: number;
   onYear: (y: number) => void;
   onTown: (id: number) => void;
   onFocus: (cell: number | null) => void;
 }
 
-export function EventRow({ e, here, hereFigure, onYear, onTown, onFocus }: EventRowProps) {
+export function EventRow({ e, here, hereFigure, hereBeast, hereArtifact, onYear, onTown, onFocus }: EventRowProps) {
   const nav = useContext(Nav);
   return (
     <li
@@ -51,6 +60,16 @@ export function EventRow({ e, here, hereFigure, onYear, onTown, onFocus }: Event
         {e.figures.filter((f) => f !== hereFigure).slice(0, 1).map((f) => (
           <button key={f} className="link" onClick={() => nav.onFigure(f)}>
             who
+          </button>
+        ))}
+        {e.beasts.filter((b) => b !== hereBeast).slice(0, 1).map((b) => (
+          <button key={`b${b}`} className="link" onClick={() => nav.onBeast(b)}>
+            beast
+          </button>
+        ))}
+        {e.artifacts.filter((a) => a !== hereArtifact).slice(0, 1).map((a) => (
+          <button key={`a${a}`} className="link" onClick={() => nav.onArtifact(a)}>
+            treasure
           </button>
         ))}
       </span>
@@ -147,7 +166,16 @@ const TRAIT_LABEL: Record<string, string> = {
   weak: 'weak-willed',
 };
 
-const DEATH_LABEL: Record<string, string> = { age: 'of old age', battle: 'in battle', murder: 'murdered', deposed: 'when the realm fell', plague: 'of the plague', disaster: 'in a disaster' };
+const DEATH_LABEL: Record<string, string> = {
+  age: 'of old age',
+  battle: 'in battle',
+  murder: 'murdered',
+  deposed: 'when the realm fell',
+  plague: 'of the plague',
+  disaster: 'in a disaster',
+  beast: 'slain by a beast',
+  slain: 'destroyed by a hero',
+};
 
 interface RealmPanelProps {
   api: WorldApi;
@@ -216,6 +244,12 @@ export function RealmPanel({ api, page, onBack, onYear, onTown, onFocus }: Realm
               .
             </p>
           )}
+          {page.faith && (
+            <p>
+              Its seat worships {page.faith.deity}, god of {page.faith.domain} ({page.faith.name}).
+            </p>
+          )}
+          {page.treasures.length > 0 && <Treasures api={api} list={page.treasures} />}
           {page.allies.length > 0 && (
             <p>
               Allied with{' '}
@@ -335,6 +369,15 @@ export function TownPanel({ api, page, onBack, onYear, onTown, onFocus }: TownPa
         {st && st.tier !== 'ruin' && '.'}
       </p>
       {page.census.length > 1 && <Sparkline data={page.census} />}
+      {page.temple && (
+        <p>
+          A temple to {page.temple.faith.deity}, god of {page.temple.faith.domain}, of {page.temple.faith.name}{' '}
+          <button className="year-link" onClick={() => onYear(page.temple!.since)}>
+            since {page.temple.since}
+          </button>
+          .
+        </p>
+      )}
 
       <h3>Why it's here</h3>
       <p>
@@ -512,6 +555,126 @@ export function RegionPanel({ api, page, year, onBack, onYear, onTown, onFocus }
       ) : (
         !water && <p className="muted">Nothing recorded here yet.</p>
       )}
+    </div>
+  );
+}
+
+/** A short list of treasures, each linking to its page. */
+export function Treasures({ list }: { api: WorldApi; list: { id: number; name: string; kind: string }[] }) {
+  const nav = useContext(Nav);
+  return (
+    <p>
+      Holds{' '}
+      {list.map((a, i) => (
+        <span key={a.id}>
+          {i > 0 && (i === list.length - 1 ? ' and ' : ', ')}
+          <button className="person" onClick={() => nav.onArtifact(a.id)}>
+            {a.name.replace(/^the /, 'the ')}
+          </button>{' '}
+          <span className="muted">({a.kind})</span>
+        </span>
+      ))}
+      .
+    </p>
+  );
+}
+
+const BEAST_LABEL: Record<string, string> = { dragon: 'A dragon', giant: 'A giant', troll: 'A troll', hydra: 'A hydra', lich: 'A lich' };
+
+interface BeastPanelProps {
+  api: WorldApi;
+  page: BeastPage;
+  year: number;
+  onBack: () => void;
+  onYear: (y: number) => void;
+  onTown: (id: number) => void;
+  onFocus: (cell: number | null) => void;
+}
+
+/** A beast's page: where it laired, whom it raided, who slew it, what lies in its hoard. */
+export function BeastPanel({ api, page, year, onBack, onYear, onTown, onFocus }: BeastPanelProps) {
+  const b = page.beast;
+  const nav = useContext(Nav);
+  return (
+    <div className="panel">
+      <button className="back" onClick={onBack}>
+        ← Year {year}
+      </button>
+      <h2>{b.name}</h2>
+      <p className="muted">
+        {BEAST_LABEL[b.kind]}, first seen in {b.arrived}.{' '}
+        {b.raids ? `${b.raids} raids, ${b.kills.toLocaleString('en-GB')} dead.` : 'It never raided.'}{' '}
+        {b.died === null ? 'It lairs there still.' : b.slainBy ? `Slain in ${b.died}.` : `Died in its lair in ${b.died}.`}
+      </p>
+      <button className="link" style={{ marginLeft: 0 }} onMouseEnter={() => onFocus(b.lair)} onMouseLeave={() => onFocus(null)}>
+        Show the lair on the map
+      </button>
+      {b.villain && (
+        <p>
+          Once the sorcerer <Person api={api} id={b.villain.id} />.
+        </p>
+      )}
+      {b.slainBy && (
+        <p>
+          Slain by <Person api={api} id={b.slainBy.id} />.
+        </p>
+      )}
+      {page.hoard.length > 0 && (
+        <>
+          <h3>{b.died === null ? 'Its hoard' : 'Left in its lair'}</h3>
+          <ul className="plain">
+            {page.hoard.map((a) => (
+              <li key={a.id}>
+                <button className="person" onClick={() => nav.onArtifact(a.id)}>
+                  {a.name}
+                </button>{' '}
+                <span className="muted">({a.kind})</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <h3>Its story</h3>
+      <ul className="events">
+        {page.deeds.map((e) => (
+          <EventRow key={e.id} e={e} hereBeast={b.id} onYear={onYear} onTown={onTown} onFocus={onFocus} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+interface ArtifactPanelProps {
+  api: WorldApi;
+  page: ArtifactPage;
+  year: number;
+  onBack: () => void;
+  onYear: (y: number) => void;
+  onTown: (id: number) => void;
+  onFocus: (cell: number | null) => void;
+}
+
+/** A treasure's page: who made it, every change of hands, and where it is now. */
+export function ArtifactPanel({ api, page, year, onBack, onYear, onTown, onFocus }: ArtifactPanelProps) {
+  const a = page.artifact;
+  return (
+    <div className="panel">
+      <button className="back" onClick={onBack}>
+        ← Year {year}
+      </button>
+      <h2>{a.name.charAt(0).toUpperCase() + a.name.slice(1)}</h2>
+      <p className="muted">
+        A {a.kind}, made in {a.made} by <Person api={api} id={a.maker.id} />.
+      </p>
+      <p className={a.lost ? 'hook' : ''}>
+        Now {a.where}.{a.lost ? ' Nobody has found it yet: a treasure for a party to seek.' : ''}
+      </p>
+      <h3>Its story</h3>
+      <ul className="events">
+        {page.story.map((e) => (
+          <EventRow key={e.id} e={e} hereArtifact={a.id} onYear={onYear} onTown={onTown} onFocus={onFocus} />
+        ))}
+      </ul>
     </div>
   );
 }
