@@ -1,5 +1,5 @@
 import { Rng } from '../rng';
-import type { RaceId } from '../peoples/races';
+import { RACES, speaksEnglish, type RaceId } from '../peoples/races';
 
 /**
  * Small naming languages (after Martin O'Leary, much simplified for M1).
@@ -19,22 +19,6 @@ export interface Language {
   joiner: string;
 }
 
-const PHONOLOGY: Record<Exclude<RaceId, 'human'>, Omit<Language, 'race' | 'seed'>> = {
-  dwarf: {
-    consonants: ['k', 'g', 'd', 'b', 'r', 'm', 'n', 'z', 'th', 'kh', 'gr', 'dr', 'br', 't'],
-    vowels: ['a', 'u', 'o', 'i', 'a', 'u', 'ü'],
-    finals: ['k', 'r', 'm', 'n', 'z', 'd', 'g', 'rk', 'nd', 'rn', 'th'],
-    shapes: ['CVF', 'CVF', 'CVCVF', 'VF', 'CV'],
-    joiner: ' ',
-  },
-  elf: {
-    consonants: ['l', 's', 'th', 'n', 'r', 'v', 'f', 'm', 'y', 'c', 'ph', 'sil', 'el'],
-    vowels: ['a', 'e', 'i', 'o', 'a', 'e', 'i', 'ae'],
-    finals: ['n', 'l', 'r', 's', 'th', 'nd', 'el', 'en', 'ar', 'is'],
-    shapes: ['CVF', 'CV', 'VCVF', 'CVCV', 'CVF'],
-    joiner: '',
-  },
-};
 
 /** English roots for human place names, by meaning. */
 const ENGLISH: Record<string, string[]> = {
@@ -51,20 +35,25 @@ const ENGLISH: Record<string, string[]> = {
   hold: ['hold', 'keep', 'fort'],
   fire: ['ash', 'ember', 'smoke', 'cinder', 'fire', 'brand'],
   peak: ['peak', 'horn', 'fell', 'crown', 'top'],
+  burrow: ['burrow', 'smial', 'hole', 'bank'],
+  bottom: ['bottom', 'combe', 'dale', 'hollow', 'green'],
+  hollow: ['hollow', 'dell', 'nook'],
+  glade: ['glade', 'lea'],
+  stone: ['stone', 'rock'],
 };
 
 const MEANING_LABEL: Record<string, string> = {
   water: 'Water', ford: 'Ford', harbour: 'Haven', farmland: 'Field', timber: 'Wood', ore: 'Iron',
   defensible: 'Hill', homeland: 'Home', place: 'Town', deep: 'Deep', hold: 'Hold', star: 'Star',
-  leaf: 'Leaf', glade: 'Glade', stone: 'Stone', song: 'Song', moon: 'Moon', hall: 'Hall', fire: 'Fire', peak: 'Peak',
+  leaf: 'Leaf', glade: 'Glade', stone: 'Stone', song: 'Song', moon: 'Moon', hall: 'Hall', fire: 'Fire', peak: 'Peak', burrow: 'Burrow', bottom: 'Bottom', hollow: 'Hollow',
 };
 
 export function makeLanguage(race: RaceId, rng: Rng): Language {
   const seed = rng.path;
-  if (race === 'human') {
+  const base = RACES[race].tongue;
+  if (base === 'english') {
     return { race, seed, consonants: [], vowels: [], finals: [], shapes: [], joiner: '' };
   }
-  const base = PHONOLOGY[race];
   // Each culture keeps most, not all, of its race's sounds, so two dwarf cultures sound related but different.
   const keep = <T>(items: T[], share: number) => {
     const kept = items.filter(() => rng.chance(share));
@@ -81,19 +70,25 @@ export function makeLanguage(race: RaceId, rng: Rng): Language {
   };
 }
 
+const RUDE = /bitch|fuck|shit|cunt|dick|cock|piss|slut|whore|nig|fag|rape|twat|wank|arse|tits/;
+
 /** The word for a meaning. Same language and meaning always give the same word. */
 export function word(lang: Language, meaning: string, variant = 0): string {
   const rng = new Rng(0, `${lang.seed}/word:${meaning}:${variant}`);
-  if (lang.race === 'human') {
+  if (speaksEnglish(lang.race)) {
     const options = ENGLISH[meaning] ?? ENGLISH.place!;
     return rng.pick(options);
   }
-  const shape = rng.pick(lang.shapes);
   let out = '';
-  for (const ch of shape) {
-    if (ch === 'C') out += rng.pick(lang.consonants);
-    else if (ch === 'V') out += rng.pick(lang.vowels);
-    else out += rng.pick(lang.finals);
+  // A generated tongue can stumble onto a rude English word; draw again when it does.
+  for (let tries = 0; tries < 6 && (tries === 0 || RUDE.test(out)); tries++) {
+    out = '';
+    const shape = rng.pick(lang.shapes);
+    for (const ch of shape) {
+      if (ch === 'C') out += rng.pick(lang.consonants);
+      else if (ch === 'V') out += rng.pick(lang.vowels);
+      else out += rng.pick(lang.finals);
+    }
   }
   return out;
 }
@@ -111,11 +106,11 @@ export function placeName(lang: Language, first: string, second: string, variant
   const a = word(lang, first, variant);
   const b = word(lang, second, variant);
   const meaning = `${MEANING_LABEL[first] ?? cap(first)} ${MEANING_LABEL[second] ?? cap(second)}`;
-  if (lang.race === 'human') {
+  if (speaksEnglish(lang.race)) {
     // "Iron" + "ford" → "Ironford"; avoid doubled letters at the seam.
     const joined = a.endsWith(b.charAt(0)) ? a + b.slice(1) : a + b;
     return { name: cap(joined), meaning: '' };
   }
-  if (lang.joiner === ' ') return { name: `${cap(a)} ${cap(b)}`, meaning };
+  if (lang.joiner) return { name: `${cap(a)}${lang.joiner}${cap(b)}`, meaning };
   return { name: cap(a + b), meaning };
 }

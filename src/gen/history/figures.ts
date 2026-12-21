@@ -8,11 +8,6 @@ import type { Figure, Government, Trait } from './types';
  * only made when an event needs one, so everyone who exists did something.
  */
 
-const HUMAN_NAMES = {
-  f: ['Aldis', 'Bera', 'Cwen', 'Edda', 'Elswith', 'Gytha', 'Hild', 'Isolde', 'Maud', 'Odela', 'Rowena', 'Sunniva', 'Tova', 'Wenna', 'Ysolt', 'Alma', 'Brenna', 'Elin'],
-  m: ['Aldric', 'Bram', 'Cedric', 'Dunstan', 'Edric', 'Godric', 'Harald', 'Ivo', 'Leofric', 'Osric', 'Roderick', 'Sigurd', 'Torvald', 'Ulric', 'Wystan', 'Anselm', 'Berold', 'Orrin'],
-};
-
 export const TRAITS: Trait[] = ['warlike', 'cautious', 'ambitious', 'just', 'cruel', 'pious', 'clever', 'weak'];
 
 /** Bynames by trait; a ruler gets one from their strongest trait. */
@@ -41,11 +36,12 @@ export function rollTraits(r: Rng): Trait[] {
 }
 
 export function personName(race: RaceId, lang: Language, sex: 'f' | 'm', r: Rng): string {
-  if (race === 'human') return r.pick(HUMAN_NAMES[sex]);
-  // Dwarves and elves: a word of their own tongue, sometimes two run together.
+  const names = RACES[race].names;
+  if (names) return r.pick(names[sex]);
+  // Peoples with a tongue of their own: a word of it, sometimes two run together.
   const v = r.int(0, 9999);
   const a = word(lang, 'person', v);
-  const name = (race === 'elf' && r.chance(0.5)) || a.length < 4 ? a + word(lang, 'person', v + 1) : a;
+  const name = (RACES[race].longNames && r.chance(0.5)) || a.length < 4 ? a + word(lang, 'person', v + 1) : a;
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
@@ -65,6 +61,10 @@ export function title(gov: Government, sex: 'f' | 'm'): string {
       return sex === 'f' ? 'High Lady' : 'High Lord';
     case 'council':
       return 'First Speaker';
+    case 'warband':
+      return 'Warchief';
+    case 'elders':
+      return 'Eldest';
   }
 }
 
@@ -73,6 +73,8 @@ export const GOVERNMENT_NAMES: Record<Government, string> = {
   'clan-kingdom': 'a kingdom of clans, the crown passing within the ruling clan',
   elective: 'an elective realm whose great houses choose the ruler',
   council: 'a council of the great towns, led by an elected First Speaker',
+  warband: 'a warband, led by whoever is strong enough to take the chief\'s seat',
+  elders: 'a circle of elders, led by the eldest among them',
 };
 
 export function pickGovernment(race: RaceId, r: Rng): Government {

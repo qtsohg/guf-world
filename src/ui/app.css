@@ -11,7 +11,7 @@
 html, body, #root { margin: 0; height: 100%; }
 .app { display: grid; grid-template-rows: auto 1fr auto auto; height: 100%; }
 .bar {
-  display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap; position: relative;
   padding: 0.5rem 1rem; background: #2f2618; color: #f3e9d2;
 }
 .bar h1 { margin: 0; font-size: 1.2rem; letter-spacing: 0.12em; text-transform: uppercase; font-weight: normal; }
@@ -111,3 +111,25 @@ ol.people .known { margin: 0.15rem 0 0; font-size: 0.85rem; }
 ul.things li { margin-bottom: 0.45rem; }
 ul.things .known { font-size: 0.85rem; }
 ul.things li.lost .known { color: #8a5a10; font-style: italic; }
+
+/* Peoples and history: the world setup popover. */
+.setup {
+  position: absolute; top: 3.2rem; left: 1rem; z-index: 30; width: 22rem;
+  background: #f6efdf; color: #2b2116; border: 1px solid #8a6d3b; border-radius: 6px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); padding: 0.8rem 1rem; font-size: 0.9rem;
+}
+.setup header { display: flex; justify-content: space-between; align-items: center; }
+.setup h2 { margin: 0; font-size: 1.05rem; font-weight: normal; letter-spacing: 0.06em; }
+.setup .close { background: none; border: none; font-size: 1.3rem; cursor: pointer; color: inherit; }
+.setup .row { display: flex; align-items: center; gap: 0.6rem; margin: 0.5rem 0; }
+.setup .row select { flex: 1; }
+.setup .blurb { margin: 0 0 0.6rem; font-style: italic; color: #6b5636; }
+.setup .races { display: grid; gap: 0.25rem; }
+.setup .races label { display: grid; grid-template-columns: 6.5rem 1fr 4.5rem; align-items: center; gap: 0.5rem; }
+.setup .races label.off .name { color: #9a8a70; text-decoration: line-through; }
+.setup .races .w { font-size: 0.8rem; color: #6b5636; text-align: right; }
+.setup footer { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.7rem; }
+.setup footer button { background: #c9a86a; border: 1px solid #8a6d3b; border-radius: 4px; padding: 0.3rem 0.8rem; cursor: pointer; }
+.setup footer button:disabled { opacity: 0.5; cursor: default; }
+.setup .hint { font-size: 0.8rem; color: #6b5636; }
+.setup input[type="range"], .setup input[type="checkbox"] { accent-color: #8a6d3b; }

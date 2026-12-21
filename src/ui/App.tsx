@@ -7,6 +7,7 @@ import { MapView, type MapStyle } from './MapView';
 import { HistoryBook } from './HistoryBook';
 import { ArtifactPanel, BeastPanel, FigurePanel, Nav, RealmPanel, RegionPanel, TownPanel, YearPanel } from './Panels';
 import { Timeline } from './Timeline';
+import { WorldSetup } from './WorldSetup';
 import { hashFromState, stateFromHash } from './url';
 
 const WORDS = ['ash', 'iron', 'thorn', 'mire', 'gold', 'wyrm', 'frost', 'ember', 'deep', 'vale'];
@@ -32,6 +33,7 @@ export function App() {
   const [beast, setBeastRaw] = useState<number | null>(initial.beast);
   const [artifact, setArtifactRaw] = useState<number | null>(initial.artifact);
   const [book, setBook] = useState(initial.book);
+  const [setup, setSetup] = useState(false);
   const [style, setStyle] = useState<MapStyle>(initial.style);
   const [debugLayer, setDebugLayer] = useState<DebugLayer>(
     DEBUG_LAYERS.includes(initial.layer as DebugLayer) ? (initial.layer as DebugLayer) : 'elevation',
@@ -139,14 +141,7 @@ export function App() {
   useEffect(() => {
     const onHash = () => {
       const next = stateFromHash(location.hash);
-      setSettings((s) =>
-        s.seed === next.settings.seed &&
-        s.historySeed === next.settings.historySeed &&
-        s.cells === next.settings.cells &&
-        s.disasters === next.settings.disasters
-          ? s
-          : next.settings,
-      );
+      setSettings((s) => (JSON.stringify(s) === JSON.stringify(next.settings) ? s : next.settings));
       setSeedDraft(next.settings.seed);
       setYear(next.year ?? -1);
       setTownRaw(next.town);
@@ -246,6 +241,20 @@ export function App() {
             </select>
           </label>
         </form>
+        <button className={`book-button${setup ? ' on' : ''}`} onClick={() => setSetup((v) => !v)} title="Peoples, presets and history length">
+          Peoples
+        </button>
+        {setup && (
+          <WorldSetup
+            settings={settings}
+            onClose={() => setSetup(false)}
+            onApply={(s) => {
+              setTownRaw(null);
+              setSetup(false);
+              setSettings(s);
+            }}
+          />
+        )}
         <button className={`book-button${book ? ' on' : ''}`} onClick={() => setBook((b) => !b)} disabled={!api}>
           History
         </button>
