@@ -396,6 +396,8 @@ export function drawAtlasYear(
       : r.kind === RegionKind.Hills ? '#8a5a32'
       : r.kind === RegionKind.Forest || r.kind === RegionKind.Jungle ? '#3f6b2c'
       : r.kind === RegionKind.Desert || r.kind === RegionKind.Plains ? '#a0682a'
+      : r.kind === RegionKind.Marsh ? '#4d6b52'
+      : r.kind === RegionKind.SaltFlat ? '#8a7a5a'
       : '#5d6b78';
     const style = water || r.kind === RegionKind.Plains ? 'italic ' : '';
     // The label must lie over its own region (or open water), not spill across a coast.

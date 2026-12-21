@@ -1,15 +1,17 @@
-import { BIOME_INFO, type Biome } from '../biomes/biomes';
+import { BIOME_INFO, Biome } from '../biomes/biomes';
 import { habitat } from '../peoples/peoples';
 import { RACES, type RaceId, type SiteFactor } from '../peoples/races';
 import type { World } from '../world';
 
-type GeoWorld = Pick<World, 'mesh' | 'elevation' | 'climate' | 'rivers' | 'biome'>;
+type GeoWorld = Pick<World, 'mesh' | 'elevation' | 'climate' | 'rivers' | 'biome' | 'resources'>;
 
 /** Per-cell site qualities, each 0..1, computed once per world. */
 export interface SiteMap {
   factors: Record<SiteFactor, Float32Array>;
   /** Food the land around a cell can grow, for capacity. */
   food: Float32Array;
+  /** The metal or stone that makes the ore factor, per cell (a Deposit id), so facts can name it. */
+  ore: Uint8Array;
 }
 
 export const SITE_FACTORS: SiteFactor[] = ['water', 'ford', 'harbour', 'farmland', 'timber', 'ore', 'defensible', 'homeland'];
@@ -19,6 +21,8 @@ export function buildSiteMap(world: GeoWorld): SiteMap {
   const n = mesh.count;
   const f = Object.fromEntries(SITE_FACTORS.map((k) => [k, new Float32Array(n)])) as Record<SiteFactor, Float32Array>;
   const food = new Float32Array(n);
+  const ore = new Uint8Array(n);
+  const deposit = world.resources.deposit;
 
   // River flows on a log scale, for "big river" vs "stream".
   let maxFlow = 0;
@@ -38,7 +42,7 @@ export function buildSiteMap(world: GeoWorld): SiteMap {
       deg++;
       sumE += Math.max(0, elevation.elevation[nb]!);
       if (elevation.water[nb]) {
-        if (biome[nb] === 14) lake = 1;
+        if (biome[nb] === Biome.Lake) lake = 1;
         else coast++;
       } else {
         foodSum += BIOME_INFO[biome[nb] as Biome].food;
@@ -57,14 +61,17 @@ export function buildSiteMap(world: GeoWorld): SiteMap {
     // Floodplains are the best farmland.
     f.farmland[c] = Math.min(1, (foodSum / (deg + 1)) * (isRiver && e < 0.3 ? 1.35 : 1));
     f.timber[c] = timber;
-    // Ore in hills and mountains.
-    f.ore[c] = e > 0.3 ? Math.min(1, (e - 0.3) * 2) : 0;
+    // Ore from the deposits on or next to the cell (salt counts: it was worth its weight in silver).
+    let best = deposit[c]!;
+    if (!best) for (let k = mesh.nbrOffset[c]!; k < mesh.nbrOffset[c + 1]!; k++) best ||= deposit[mesh.nbrIndex[k]!]!;
+    ore[c] = best;
+    f.ore[c] = best ? (deposit[c] ? 1 : 0.75) : e > 0.3 ? Math.min(0.3, (e - 0.3) * 0.6) : 0;
     // Higher than the neighbours: a natural strongpoint.
     const rise = e - sumE / Math.max(1, deg);
     f.defensible[c] = Math.max(0, Math.min(1, rise * 12 + (coast >= 3 ? 0.3 : 0)));
     food[c] = foodSum / (deg + 1);
   }
-  return { factors: f, food };
+  return { factors: f, food, ore };
 }
 
 export interface SiteScore {

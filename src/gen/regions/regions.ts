@@ -18,6 +18,8 @@ export const RegionKind = {
   Plains: 7,
   Tundra: 8,
   Ice: 9,
+  Marsh: 10,
+  SaltFlat: 11,
 } as const;
 export type RegionKind = (typeof RegionKind)[keyof typeof RegionKind];
 
@@ -32,6 +34,8 @@ export const REGION_KIND_NAMES: Record<RegionKind, string> = {
   [RegionKind.Plains]: 'plains',
   [RegionKind.Tundra]: 'tundra',
   [RegionKind.Ice]: 'ice',
+  [RegionKind.Marsh]: 'marsh',
+  [RegionKind.SaltFlat]: 'salt flat',
 };
 
 export const MOUNTAIN_ELEVATION = 0.52;
@@ -73,6 +77,8 @@ export function classifyCell(world: GeoWorld, c: number): RegionKind {
   if (world.elevation.water[c]) return b === Biome.Lake ? RegionKind.Lake : RegionKind.Sea;
   const e = world.elevation.elevation[c]!;
   if (b === Biome.Ice) return RegionKind.Ice;
+  if (b === Biome.SaltFlat) return RegionKind.SaltFlat;
+  if (b === Biome.Marsh) return RegionKind.Marsh;
   if (e > MOUNTAIN_ELEVATION) return RegionKind.Mountains;
   if (b === Biome.TropicalRainforest || b === Biome.TropicalSeasonalForest) return RegionKind.Jungle;
   if (b === Biome.Taiga || b === Biome.MixedForest || b === Biome.TemperateForest || b === Biome.TemperateRainforest) return RegionKind.Forest;

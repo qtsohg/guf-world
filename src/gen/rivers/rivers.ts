@@ -22,8 +22,10 @@ export function buildRivers(mesh: Mesh, elev: Elevation, climate: Climate): Rive
   const river = new Uint8Array(n);
   const land: number[] = [];
 
+  // Lakes pass their water on through the outlet, so rivers run on below them.
+  const flows = (c: number) => !elev.water[c] || elev.basin[c] === 1;
   for (let c = 0; c < n; c++) {
-    if (elev.water[c]) continue;
+    if (!flows(c)) continue;
     land.push(c);
     let best = -1;
     let bestH = elev.filled[c]!;
@@ -48,7 +50,7 @@ export function buildRivers(mesh: Mesh, elev: Elevation, climate: Climate): Rive
     if (d >= 0) flow[d] = flow[d]! + flow[c]!;
   }
   const threshold = land.length ? (RIVER_CATCHMENT * total) / land.length : Infinity;
-  for (const c of land) if (flow[c]! >= threshold) river[c] = 1;
+  for (const c of land) if (flow[c]! >= threshold && !elev.water[c]) river[c] = 1;
 
   return { downhill, flow, river };
 }

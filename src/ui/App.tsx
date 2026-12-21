@@ -27,7 +27,9 @@ export function App() {
   const [town, setTownRaw] = useState<number | null>(initial.town);
   const [region, setRegionRaw] = useState<number | null>(initial.region);
   const [style, setStyle] = useState<MapStyle>(initial.style);
-  const [debugLayer, setDebugLayer] = useState<DebugLayer>('elevation');
+  const [debugLayer, setDebugLayer] = useState<DebugLayer>(
+    DEBUG_LAYERS.includes(initial.layer as DebugLayer) ? (initial.layer as DebugLayer) : 'elevation',
+  );
   // One page at a time: opening a town closes a region and the other way round.
   const setTown = useCallback((t: number | null | ((t: number | null) => number | null)) => {
     setTownRaw(t);
@@ -69,9 +71,9 @@ export function App() {
   // Keep the URL shareable.
   useEffect(() => {
     if (!api) return;
-    const hash = hashFromState({ settings, year, town, region, style });
+    const hash = hashFromState({ settings, year, town, region, style, layer: debugLayer });
     if (location.hash !== hash) history.replaceState(null, '', hash);
-  }, [api, settings, year, town, region, style]);
+  }, [api, settings, year, town, region, style, debugLayer]);
 
   // Follow share links and hand-edited hashes.
   useEffect(() => {
@@ -85,6 +87,7 @@ export function App() {
       setTownRaw(next.town);
       setRegionRaw(next.region);
       setStyle(next.style);
+      if (DEBUG_LAYERS.includes(next.layer as DebugLayer)) setDebugLayer(next.layer as DebugLayer);
     };
     addEventListener('hashchange', onHash);
     return () => removeEventListener('hashchange', onHash);
@@ -253,7 +256,7 @@ function HoverInfo({ api, year, cell, town, region }: HoverProps) {
     <span>
       {town && <strong>{town.name} · </strong>}
       {!town && named && <strong>{named.replace(/^the /, 'The ')} · </strong>}
-      {c.water ? c.biome : `${c.biome}, ${c.heightM.toLocaleString('en-GB')} m, ${c.temperatureC} °C, ${c.rainfallMm} mm rain`}
+      {c.water ? c.biome : `${c.biome}, ${c.heightM.toLocaleString('en-GB')} m, ${c.temperatureC} °C, ${c.rainfallMm} mm rain${c.deposit ? `, ${c.deposit}` : ''}`}
       {c.river && ' · river'}
       {realm && ` · ${realm}`}
     </span>

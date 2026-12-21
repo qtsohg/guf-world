@@ -1,11 +1,13 @@
 export { Biome } from '../biomes/biomes';
 export { RegionKind } from '../regions/regions';
 import { BIOME_INFO, Biome as BiomeId, type Biome } from '../biomes/biomes';
-import { REGION_KIND_NAMES, type RegionKind } from '../regions/regions';
+import { REGION_KIND_NAMES, RegionKind as RegionKindId, type RegionKind } from '../regions/regions';
 import { TIER_NAMES, tierOf } from '../history/sim';
 import { POP_STEP, type EventType, type HistEvent, type Settlement } from '../history/types';
 import { describeEvent } from '../lore/text';
 import { RACES, type RaceId, type SiteFactor } from '../peoples/races';
+import { DEPOSIT_NAMES, type Deposit, type StrategicKind } from '../resources/resources';
+import { Boundary, BOUNDARY_NAMES } from '../tectonics/tectonics';
 import type { World } from '../world';
 
 /**
@@ -53,6 +55,8 @@ export interface WorldApi {
   /** Named forests, ranges, hills, deserts, plains, seas and lakes. */
   regions(): RegionInfo[];
   regionPage(id: number, year: number): RegionPage;
+  /** Plates, volcanoes and strategic sites: the geology record (M3). */
+  geology(): GeologyView;
   /** Trade paths in use in a year: roads, tracks and sea routes. */
   routesAt(year: number): RouteView[];
   /** The fiercest battlefields up to a year, for map markers. */
@@ -71,6 +75,43 @@ export interface CellLayers {
   temperature: Float32Array;
   rainfall: Float32Array;
   regionOf: Int32Array;
+  /** Geology and air (M3), for the map and debug layers. */
+  plateOf: Int16Array;
+  /** Boundary kind that shaped each cell (see Boundary). */
+  boundary: Uint8Array;
+  humidity: Float32Array;
+  /** +1 wind blows east, -1 west. */
+  wind: Int8Array;
+  /** Deposit id per cell, 0 for none. */
+  deposit: Uint8Array;
+  /** 1 lake basin, 2 salt flat. */
+  basin: Uint8Array;
+}
+
+export interface PlateInfo {
+  id: number;
+  continental: boolean;
+  /** Drift direction (radians, 0 = east) and relative speed 0..1. */
+  angle: number;
+  speed: number;
+}
+
+export interface GeologyView {
+  plates: PlateInfo[];
+  volcanoes: { cell: number; kind: 'arc' | 'hotspot' | 'rift' }[];
+  sites: { cell: number; kind: StrategicKind }[];
+}
+
+/** What the ground of a region is made of, read from the geology record. */
+export interface RegionGeology {
+  /** One sentence, e.g. "Raised where two continents push together." */
+  text: string;
+  /** The boundary kind behind it ("collision", "rift"...), or "none" for old stable ground. */
+  boundary: string;
+  volcanoes: number;
+  passes: number;
+  /** Deposits found inside, most common first. */
+  deposits: string[];
 }
 
 export interface RegionInfo {
@@ -99,6 +140,8 @@ export interface RegionPage {
   settlements: SettlementState[];
   /** The biggest events that happened inside it up to the year, in time order. */
   keyMoments: EventView[];
+  /** Null for open sea. */
+  geology: RegionGeology | null;
 }
 
 export interface RouteView {
@@ -121,6 +164,8 @@ export interface CellInfo {
   temperatureC: number;
   rainfallMm: number;
   river: boolean;
+  /** Ore or salt in the ground here, or ''. */
+  deposit: string;
 }
 
 export interface RealmInfo {
@@ -298,6 +343,48 @@ export function worldApi(world: World): WorldApi {
     };
   };
   const allRegions = regionsOf.regions.map((r) => regionInfo(r.id));
+
+  // Geology per region, from the tectonics record (DESIGN.md §4.2): the boundary
+  // that shaped most of its cells, its volcanoes, passes and deposits.
+  const regionGeology = (id: number): RegionGeology | null => {
+    const r = regionsOf.regions[id]!;
+    if (r.kind === RegionKindId.Sea) return null;
+    const byBoundary = new Map<number, number>();
+    const byDeposit = new Map<number, number>();
+    let saltBasin = 0;
+    for (let c = 0; c < m.count; c++) {
+      if (regionsOf.regionOf[c] !== id) continue;
+      const b = world.tectonics.boundary[c]!;
+      byBoundary.set(b, (byBoundary.get(b) ?? 0) + 1);
+      const d = world.resources.deposit[c]!;
+      if (d) byDeposit.set(d, (byDeposit.get(d) ?? 0) + 1);
+      if (world.elevation.basin[c] === 2) saltBasin++;
+    }
+    const top = [...byBoundary].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+    // A plate edge counts if it shaped at least a third of the region.
+    const edge = top.find(([b, k]) => b !== Boundary.None && k >= r.cells / 3);
+    const kind = (edge?.[0] ?? Boundary.None) as Boundary;
+    const volcanoes = world.tectonics.volcanoes.filter((v) => regionsOf.regionOf[v.cell] === id).length;
+    const passes = world.resources.sites.filter((s) => s.kind === 'pass' && regionsOf.regionOf[s.cell] === id).length;
+    const deposits = [...byDeposit].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([d]) => DEPOSIT_NAMES[d as Deposit]);
+    const high = r.kind === RegionKindId.Mountains || r.kind === RegionKindId.Hills;
+    let text: string;
+    if (r.kind === RegionKindId.SaltFlat || saltBasin > r.cells / 2) text = 'A dry basin with no outlet: the water that runs in only leaves by drying, and the salt stays behind.';
+    else if (r.kind === RegionKindId.Lake && kind === Boundary.Rift) text = 'A long lake in a rift, where the land is pulling apart.';
+    else if (r.kind === RegionKindId.Lake) text = 'Fills a hollow in the land until it spills over its lowest lip.';
+    else
+      text = {
+        [Boundary.None]: high ? 'Old, worn heights on stable ground, far from any plate edge.' : 'Old, stable ground, far from any plate edge.',
+        [Boundary.Collision]: high ? 'Raised where two continents push into each other.' : 'Crumpled ground beside a range where two continents push together.',
+        [Boundary.Subduction]: high ? 'Raised where the sea floor dives under the land.' : 'Lies above a coast where the sea floor dives under the land.',
+        [Boundary.Trench]: 'Lies over a deep trench where the sea floor dives under the land.',
+        [Boundary.IslandArc]: 'Built by volcanoes where two plates of sea floor meet.',
+        [Boundary.Rift]: 'Sinks where the land is slowly pulling apart.',
+        [Boundary.Ridge]: 'Rides a ridge where new sea floor is made.',
+        [Boundary.Fault]: high ? 'Broken heights where two plates grind past each other.' : 'Faulted ground where two plates grind past each other.',
+      }[kind];
+    return { text, boundary: BOUNDARY_NAMES[kind], volcanoes, passes, deposits };
+  };
   const realmFounding = new Map<number, number>();
   for (const e of h.events) if (e.type === 'realm.founded') realmFounding.set(e.actors[0]!.ref.id, e.id);
 
@@ -357,6 +444,7 @@ export function worldApi(world: World): WorldApi {
         temperatureC: Math.round(world.climate.temperature[c]! * 10) / 10,
         rainfallMm: Math.round(world.climate.rainfall[c]!),
         river: world.rivers.river[c] === 1,
+        deposit: DEPOSIT_NAMES[world.resources.deposit[c]! as Deposit],
       };
     },
     layers: () => ({
@@ -369,6 +457,22 @@ export function worldApi(world: World): WorldApi {
       temperature: world.climate.temperature,
       rainfall: world.climate.rainfall,
       regionOf: regionsOf.regionOf,
+      plateOf: world.tectonics.plateOf,
+      boundary: world.tectonics.boundary,
+      humidity: world.climate.humidity,
+      wind: world.climate.wind,
+      deposit: world.resources.deposit,
+      basin: world.elevation.basin,
+    }),
+    geology: () => ({
+      plates: world.tectonics.plates.map((p) => ({
+        id: p.id,
+        continental: p.continental,
+        angle: Math.atan2(p.dy, p.dx),
+        speed: Math.hypot(p.dx, p.dy),
+      })),
+      volcanoes: world.tectonics.volcanoes.map((v) => ({ ...v })),
+      sites: world.resources.sites.map((s) => ({ ...s })),
     }),
 
     realms: () => h.realms.map((r) => realmInfo(r.id)),
@@ -484,7 +588,7 @@ export function worldApi(world: World): WorldApi {
           event: ev !== undefined ? view(h.events[ev]!) : null,
         };
       }
-      return { region: regionInfo(id), namedBy, holders, settlements: inside, keyMoments: key };
+      return { region: regionInfo(id), namedBy, holders, settlements: inside, keyMoments: key, geology: regionGeology(id) };
     },
     routesAt(year) {
       const out: RouteView[] = [];

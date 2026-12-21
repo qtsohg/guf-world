@@ -2,6 +2,7 @@ import { placeName } from '../lore/language';
 import type { Peoples } from '../peoples/peoples';
 import { RACES, raceAffinity, type RaceId, type SiteFactor } from '../peoples/races';
 import type { Rng } from '../rng';
+import { DEPOSIT_NAMES, type Deposit } from '../resources/resources';
 import type { World } from '../world';
 import { MinHeap } from '../util/heap';
 import { computeImportance } from './importance';
@@ -22,7 +23,7 @@ import {
   type Settlement,
 } from './types';
 
-type SimWorld = Pick<World, 'mesh' | 'elevation' | 'climate' | 'rivers' | 'biome'> & { peoples: Peoples };
+type SimWorld = Pick<World, 'mesh' | 'elevation' | 'climate' | 'rivers' | 'biome' | 'resources'> & { peoples: Peoples };
 
 /** Population thresholds of the size tiers: village, town, city. */
 export const TIERS = [0, 1500, 6000] as const;
@@ -168,6 +169,12 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
     return { name, meaning: fallback.meaning };
   }
 
+  /** Names the ore when it is one of the reasons for a site, so the text can say which. */
+  function oreFact(cell: number, reasons: SiteFactor[]): { ore?: string } {
+    const d = sites.ore[cell]! as Deposit;
+    return reasons.slice(0, 2).includes('ore') && d ? { ore: DEPOSIT_NAMES[d] } : {};
+  }
+
   function createSettlement(
     year: number,
     culture: number,
@@ -264,6 +271,7 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
         realm: realms[realm]!.name,
         reason1: bestReasons[0] ?? '',
         reason2: bestReasons[1] ?? '',
+        ...oreFact(best, bestReasons),
         push,
         race,
         pop: Math.round(people),
@@ -388,7 +396,7 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
           { role: 'founder', ref: { kind: 'realm', id: realmId } },
         ],
         [],
-        { name: s.name, origin: '', realm: realm.name, reason1: site.reasons[0] ?? '', reason2: site.reasons[1] ?? '', push: 'arrival', race, pop: pop[s.id]! },
+        { name: s.name, origin: '', realm: realm.name, reason1: site.reasons[0] ?? '', reason2: site.reasons[1] ?? '', ...oreFact(group.cell, site.reasons), push: 'arrival', race, pop: pop[s.id]! },
         { cell: s.cell, settlement: s.id },
       );
       realm.foundingEvent = record(

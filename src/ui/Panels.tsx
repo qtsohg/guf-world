@@ -219,7 +219,14 @@ const KIND_LABEL: Record<string, string> = {
   plains: 'Open country',
   tundra: 'Tundra',
   ice: 'Ice field',
+  marsh: 'Marsh',
+  'salt flat': 'Salt flat',
 };
+
+/** "iron, silver and gold" */
+function listWords(words: string[]): string {
+  return words.length <= 1 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
 
 /** A region's card: what it is, who named it, who holds it and what happened there. */
 export function RegionPanel({ api, page, year, onBack, onYear, onTown, onFocus }: RegionPanelProps) {
@@ -251,6 +258,18 @@ export function RegionPanel({ api, page, year, onBack, onYear, onTown, onFocus }
             <>Named by the {n.people} who lived nearest.</>
           )}
         </p>
+      )}
+      {page.geology && (
+        <>
+          <h3>The ground</h3>
+          <p>
+            {page.geology.text}
+            {page.geology.volcanoes > 0 &&
+              ` ${page.geology.volcanoes === 1 ? 'One volcano stands' : `${page.geology.volcanoes} volcanoes stand`} here.`}
+            {page.geology.passes > 0 && ` ${page.geology.passes === 1 ? 'One pass crosses' : `${page.geology.passes} passes cross`} it.`}
+            {page.geology.deposits.length > 0 && ` The ground holds ${listWords(page.geology.deposits.slice(0, 4))}.`}
+          </p>
+        </>
       )}
       {!water && (
         <>
