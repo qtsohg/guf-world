@@ -111,3 +111,21 @@ describe('history seeds and interventions', () => {
     expect(before(edited)).toBe(before(plain));
   });
 });
+
+describe('fixes from review', () => {
+  const world = generateWorld({ seed: 'inv-2', cells: 4000, historyYears: 200 });
+  const api = worldApi(world);
+
+  it('shows a positive population for towns founded after the last census', () => {
+    const late = world.history.settlements.filter((s) => s.population.length === 0);
+    for (const s of late) expect(api.settlementPage(s.id, world.history.years - 1).state!.population).toBeGreaterThan(0);
+  });
+
+  it('map snapshots are taken after the year’s conquests', () => {
+    for (const e of world.history.events) {
+      if (e.type !== 'settlement.conquered' || !world.history.territory.years.includes(e.year)) continue;
+      const attacker = e.actors.find((a) => a.role === 'attacker')!.ref.id;
+      expect(api.territoryAt(e.year)[e.place!.cell]).toBe(attacker);
+    }
+  });
+});

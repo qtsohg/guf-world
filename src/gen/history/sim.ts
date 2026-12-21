@@ -273,10 +273,13 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
     return aliveIn(r).reduce((sum, s) => sum + pop[s]!, 0) * 0.06 * m;
   }
 
-  function updateTerritory(year: number) {
+  /** How far a settlement's influence reaches, in travel-cost km. */
+  const reachOf = (s: number) => 220 + 110 * tierOf(pop[s]!);
+
+  function updateTerritory() {
     const sources = settlements
       .filter((s) => alive[s.id])
-      .map((s) => ({ cell: s.cell, realm: realmOf(s.id), reach: 220 + 110 * tierOf(pop[s.id]!) }));
+      .map((s) => ({ cell: s.cell, realm: realmOf(s.id), reach: reachOf(s.id) }));
     owner = computeTerritory(world, graph, sources);
     border = new Map();
     for (let c = 0; c < mesh.count; c++) {
@@ -296,10 +299,6 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
         if (a === b || dist(living[i]!.cell, living[j]!.cell) > CONTACT_KM) continue;
         border.set(pairKey(a, b), (border.get(pairKey(a, b)) ?? 0) + 2);
       }
-    }
-    if (year % TERRITORY_STEP === 0 || year === years - 1) {
-      territoryYears.push(year);
-      territoryOwner.push(Int16Array.from(owner));
     }
   }
 
@@ -459,7 +458,7 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
     }
 
     // Territory follows terrain; recomputed every few years.
-    if (year % TERRITORY_STEP === 0 || year === years - 1) updateTerritory(year);
+    if (year % TERRITORY_STEP === 0 || year === years - 1) updateTerritory();
 
     // Trade: nearby towns link up; links raise prosperity and goodwill.
     if (year % TERRITORY_STEP === 0 && year > 0) {
@@ -696,6 +695,21 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
         }
         if (war.exhaustion[0] > 0.9 || war.exhaustion[1] > 0.9 || year - war.start > 20) endWar(key, war, year, [battle]);
       }
+    }
+
+    // Map snapshot after the year's conquests and razings, so the map agrees with the year's events.
+    // The sim itself keeps using the territory it computed before the battles.
+    if (year % TERRITORY_STEP === 0 || year === years - 1) {
+      territoryYears.push(year);
+      territoryOwner.push(
+        computeTerritory(
+          world,
+          graph,
+          settlements
+            .filter((s) => alive[s.id])
+            .map((s) => ({ cell: s.cell, realm: realmOf(s.id), reach: reachOf(s.id) })),
+        ),
+      );
     }
 
     // Census for the timeline and town pages.

@@ -55,6 +55,21 @@ export function App() {
     if (location.hash !== hash) history.replaceState(null, '', hash);
   }, [api, settings, year, town]);
 
+  // Follow share links and hand-edited hashes.
+  useEffect(() => {
+    const onHash = () => {
+      const next = stateFromHash(location.hash);
+      setSettings((s) =>
+        s.seed === next.settings.seed && s.historySeed === next.settings.historySeed && s.cells === next.settings.cells ? s : next.settings,
+      );
+      setSeedDraft(next.settings.seed);
+      setYear(next.year ?? -1);
+      setTown(next.town);
+    };
+    addEventListener('hashchange', onHash);
+    return () => removeEventListener('hashchange', onHash);
+  }, []);
+
   const applySeed = useCallback((seed: string) => {
     const trimmed = seed.trim() || '42';
     setSeedDraft(trimmed);

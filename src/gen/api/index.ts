@@ -192,7 +192,8 @@ export function worldApi(world: World): WorldApi {
   };
 
   const popAt = (s: Settlement, year: number) => {
-    if (!s.population.length) return 0;
+    // Founded after the last census: use the founders' number from the founding event.
+    if (!s.population.length) return Number(h.events[s.foundingEvent]!.facts.pop ?? 0);
     const first = Math.ceil(s.founded / POP_STEP) * POP_STEP;
     const i = Math.floor((year - first) / POP_STEP);
     return s.population[Math.max(0, Math.min(s.population.length - 1, i))]!;
