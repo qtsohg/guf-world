@@ -74,6 +74,14 @@ export interface WorldApi {
   scarsAt(year: number): ScarView[];
   /** The world's history as a book: ages with their great events, notable people, great disasters. */
   historyBook(): HistoryBook;
+  /** Beasts, treasures and faiths (M4 part 3). */
+  beast(id: number): BeastView;
+  beastPage(id: number): BeastPage;
+  artifact(id: number, year?: number): ArtifactView;
+  artifactPage(id: number): ArtifactPage;
+  faith(id: number): FaithView;
+  /** Beasts in their lairs in a year, for the map. */
+  beastsAt(year: number): BeastView[];
 
   summary(): WorldSummary;
 }
@@ -220,6 +228,64 @@ export interface HistoryBook {
   people: { figure: FigureView; deeds: number; best: EventView }[];
   /** The great disasters, in time order. */
   disasters: EventView[];
+  /** Notable things: beasts, treasures and faiths. */
+  beasts: BeastView[];
+  artifacts: ArtifactView[];
+  faiths: FaithView[];
+}
+
+export interface BeastView {
+  id: number;
+  kind: 'dragon' | 'giant' | 'troll' | 'hydra' | 'lich';
+  name: string;
+  lair: number;
+  arrived: number;
+  died: number | null;
+  /** The hero who slew it. */
+  slainBy: FigureView | null;
+  /** For a lich: the sorcerer it was. */
+  villain: FigureView | null;
+  raids: number;
+  kills: number;
+  event: EventView;
+}
+
+export interface BeastPage {
+  beast: BeastView;
+  deeds: EventView[];
+  /** Treasures in its hoard now (or left in its lair). */
+  hoard: ArtifactView[];
+}
+
+export interface ArtifactView {
+  id: number;
+  name: string;
+  kind: string;
+  made: number;
+  maker: FigureView;
+  /** Where it is in the year asked: "held by the Kingdom of X", "lost in the ruins of Y". */
+  where: string;
+  /** Lost: a treasure hook for a DM. */
+  lost: boolean;
+  event: EventView;
+}
+
+export interface ArtifactPage {
+  artifact: ArtifactView;
+  /** Every change of hands, in order. */
+  story: EventView[];
+}
+
+export interface FaithView {
+  id: number;
+  name: string;
+  deity: string;
+  domain: string;
+  founded: number;
+  parent: { id: number; name: string } | null;
+  /** Temples at the end of history. */
+  temples: number;
+  event: EventView;
 }
 
 export interface FigureView {
@@ -229,7 +295,7 @@ export interface FigureView {
   name: string;
   title: string;
   epithet: string;
-  role: 'ruler' | 'claimant' | 'general';
+  role: 'ruler' | 'claimant' | 'general' | 'hero' | 'artisan' | 'villain';
   realm: number;
   people: string;
   born: number;
@@ -265,6 +331,10 @@ export interface RealmPage {
   allies: { realm: RealmInfo; event: EventView }[];
   /** The biggest moments in its story up to the year. */
   keyMoments: EventView[];
+  /** The faith of its seat's temple. */
+  faith: FaithView | null;
+  /** Treasures it holds in the year. */
+  treasures: ArtifactView[];
 }
 
 export interface SettlementState {
@@ -292,6 +362,8 @@ export interface EventView {
   realms: number[];
   /** People in it: rulers, claimants, generals. */
   figures: number[];
+  beasts: number[];
+  artifacts: number[];
 }
 
 export interface SettlementPage {
@@ -314,6 +386,8 @@ export interface SettlementPage {
   keyMoments: EventView[];
   /** Population every few years up to `year`. */
   census: { year: number; population: number }[];
+  /** Its temple in the year, if it has one. */
+  temple: { faith: FaithView; since: number; event: EventView } | null;
 }
 
 export interface WorldSummary {
@@ -327,6 +401,8 @@ export interface WorldSummary {
   realms: number;
   settlements: number;
   figures: number;
+  beasts: number;
+  artifacts: number;
   events: number;
   timingsMs: Record<string, number>;
 }
@@ -393,6 +469,8 @@ export function worldApi(world: World): WorldApi {
     settlement: e.place?.settlement ?? null,
     realms: e.actors.filter((a) => a.ref.kind === 'realm').map((a) => a.ref.id),
     figures: e.actors.filter((a) => a.ref.kind === 'figure').map((a) => a.ref.id),
+    beasts: e.actors.filter((a) => a.ref.kind === 'beast').map((a) => a.ref.id),
+    artifacts: e.actors.filter((a) => a.ref.kind === 'artifact').map((a) => a.ref.id),
   });
 
   const ownerAt = (s: Settlement, year: number) => {
@@ -526,6 +604,66 @@ export function worldApi(world: World): WorldApi {
   }
 
   // People.
+  const holderAt = (a: number, year: number) => {
+    let cur: (typeof h.artifacts)[number]['holders'][number] | null = null;
+    for (const x of h.artifacts[a]!.holders) if (x.year <= year) cur = x;
+    return cur;
+  };
+  const eventsByBeast = new Map<number, HistEvent[]>();
+  const eventsByArtifact = new Map<number, HistEvent[]>();
+  for (const e of h.events) {
+    for (const a of e.actors) {
+      const map = a.ref.kind === 'beast' ? eventsByBeast : a.ref.kind === 'artifact' ? eventsByArtifact : null;
+      if (!map) continue;
+      const list = map.get(a.ref.id) ?? [];
+      if (list[list.length - 1] !== e) list.push(e);
+      map.set(a.ref.id, list);
+    }
+  }
+  const beastView = (id: number): BeastView => {
+    const b = h.beasts[id]!;
+    const raids = (eventsByBeast.get(id) ?? []).filter((e) => e.type === 'beast.raid');
+    return {
+      id,
+      kind: b.kind,
+      name: b.name,
+      lair: b.lair,
+      arrived: b.arrived,
+      died: b.died,
+      slainBy: b.slainBy >= 0 ? figureView(b.slainBy) : null,
+      villain: b.villain >= 0 ? figureView(b.villain) : null,
+      raids: raids.length,
+      kills: raids.reduce((a, e) => a + Number(e.facts.deaths ?? 0), 0),
+      event: view(h.events[b.event]!),
+    };
+  };
+  const artifactView = (id: number, year = h.years - 1): ArtifactView => {
+    const a = h.artifacts[id]!;
+    const hd = holderAt(id, year);
+    let where = '';
+    if (!hd) return { id, name: a.name, kind: a.kind, made: a.made, maker: figureView(a.maker), where: `not yet made (made in ${a.made})`, lost: false, event: view(h.events[a.event]!) };
+    if (hd.kind === 'realm') where = `held by the ${h.realms[hd.id]!.name}`;
+    else if (hd.kind === 'beast') where = `in the hoard of ${h.beasts[hd.id]!.name}`;
+    else if (hd.kind === 'lair') where = `lost in the lair of ${h.beasts[hd.id]!.name}`;
+    else if (hd.kind === 'field') where = `lost on the field at the ${String(h.events[hd.event]!.facts.place)}`;
+    else where = `lost in the ruins of ${h.settlements[hd.id]!.name}`;
+    return { id, name: a.name, kind: a.kind, made: a.made, maker: figureView(a.maker), where, lost: hd.kind !== 'realm' && hd.kind !== 'beast', event: view(h.events[a.event]!) };
+  };
+  const faithView = (id: number): FaithView => {
+    const f = h.faiths[id]!;
+    let temples = 0;
+    for (const s of h.settlements) if (s.ruined === null && s.temple.at(-1)?.faith === id) temples++;
+    return {
+      id,
+      name: f.name,
+      deity: f.deity,
+      domain: f.domain,
+      founded: f.founded,
+      parent: f.parent >= 0 ? { id: f.parent, name: h.faiths[f.parent]!.name } : null,
+      temples,
+      event: view(h.events[f.event]!),
+    };
+  };
   const eraViews = (): EraView[] =>
     (h.eras ?? []).map((e) => ({ id: e.id, name: e.name, from: e.from, to: e.to, mood: e.mood, event: e.event >= 0 ? view(h.events[e.event]!) : null }));
   const eventsByFigure = new Map<number, HistEvent[]>();
@@ -540,7 +678,7 @@ export function worldApi(world: World): WorldApi {
   const figureView = (id: number): FigureView => {
     const f = h.figures[id]!;
     const gov = h.realms[f.realm]!.government;
-    const t = f.role === 'ruler' || h.realms[f.realm]!.rulers.some((x) => x.figure === id) ? title(gov, f.sex) : f.role === 'general' ? 'General' : '';
+    const t = f.role === 'ruler' || h.realms[f.realm]!.rulers.some((x) => x.figure === id) ? title(gov, f.sex) : f.role === 'general' ? 'General' : f.role === 'artisan' ? 'Master' : '';
     return {
       id,
       fullName: `${t ? t + ' ' : ''}${f.name}${f.epithet ? ' ' + f.epithet : ''}`,
@@ -684,6 +822,10 @@ export function worldApi(world: World): WorldApi {
         owners,
         keyMoments: key.map(view),
         census,
+        temple: (() => {
+          const t = s.temple.filter((x) => x.year <= year).at(-1);
+          return t && state && state.tier !== 'ruin' ? { faith: faithView(t.faith), since: t.year, event: view(h.events[t.event]!) } : null;
+        })(),
       };
     },
     event: (id) => view(h.events[id]!),
@@ -775,6 +917,17 @@ export function worldApi(world: World): WorldApi {
         population: states.reduce((a, s) => a + s.population, 0),
         wars: warsNow,
         allies,
+        faith: (() => {
+          if (!cap) return null;
+          const t = h.settlements[cap.settlement]!.temple.filter((x) => x.year <= year).at(-1);
+          return t ? faithView(t.faith) : null;
+        })(),
+        treasures: (h.artifacts ?? [])
+          .filter((a) => {
+            const hd = holderAt(a.id, year);
+            return hd !== null && hd.kind === 'realm' && hd.id === id;
+          })
+          .map((a) => artifactView(a.id, year)),
         keyMoments: key,
       };
     },
@@ -823,6 +976,25 @@ export function worldApi(world: World): WorldApi {
       return out;
     },
     eras: eraViews,
+    beast: beastView,
+    beastPage(id) {
+      return {
+        beast: beastView(id),
+        deeds: (eventsByBeast.get(id) ?? []).map(view),
+        hoard: (h.artifacts ?? []).filter((a) => {
+          const hd = a.holders.at(-1)!;
+          return (hd.kind === 'beast' || hd.kind === 'lair') && hd.id === id;
+        }).map((a) => artifactView(a.id)),
+      };
+    },
+    artifact: artifactView,
+    artifactPage(id) {
+      return { artifact: artifactView(id), story: (eventsByArtifact.get(id) ?? []).map(view) };
+    },
+    faith: faithView,
+    beastsAt(year) {
+      return (h.beasts ?? []).filter((b) => b.arrived <= year && (b.died === null || b.died > year)).map((b) => beastView(b.id));
+    },
     scarsAt(year) {
       return (h.scars ?? [])
         .filter((x) => x.from <= year && (x.to === null || x.to > year))
@@ -865,7 +1037,10 @@ export function worldApi(world: World): WorldApi {
         .slice(0, 10)
         .sort((a, b) => a.year - b.year || a.id - b.id)
         .map(view);
-      return { ages, people, disasters };
+      const beasts = (h.beasts ?? []).map((b) => beastView(b.id)).sort((a, b) => b.kills - a.kills || a.id - b.id);
+      const artifacts = (h.artifacts ?? []).map((a) => artifactView(a.id));
+      const faiths = (h.faiths ?? []).map((f) => faithView(f.id));
+      return { ages, people, disasters, beasts, artifacts, faiths };
     },
     battlefieldsAt(year, max = 14) {
       return h.events
@@ -893,6 +1068,8 @@ export function worldApi(world: World): WorldApi {
         realms: h.realms.length,
         settlements: h.settlements.length,
         figures: h.figures.length,
+        beasts: (h.beasts ?? []).length,
+        artifacts: (h.artifacts ?? []).length,
         events: h.events.length,
         timingsMs: { ...world.timings },
       };

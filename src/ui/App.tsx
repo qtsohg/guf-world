@@ -5,7 +5,7 @@ import { generator } from '../worker/client';
 import { DEBUG_LAYERS, type DebugLayer } from '../render/debug';
 import { MapView, type MapStyle } from './MapView';
 import { HistoryBook } from './HistoryBook';
-import { FigurePanel, Nav, RealmPanel, RegionPanel, TownPanel, YearPanel } from './Panels';
+import { ArtifactPanel, BeastPanel, FigurePanel, Nav, RealmPanel, RegionPanel, TownPanel, YearPanel } from './Panels';
 import { Timeline } from './Timeline';
 import { hashFromState, stateFromHash } from './url';
 
@@ -29,6 +29,8 @@ export function App() {
   const [region, setRegionRaw] = useState<number | null>(initial.region);
   const [realm, setRealmRaw] = useState<number | null>(initial.realm);
   const [figure, setFigureRaw] = useState<number | null>(initial.figure);
+  const [beast, setBeastRaw] = useState<number | null>(initial.beast);
+  const [artifact, setArtifactRaw] = useState<number | null>(initial.artifact);
   const [book, setBook] = useState(initial.book);
   const [style, setStyle] = useState<MapStyle>(initial.style);
   const [debugLayer, setDebugLayer] = useState<DebugLayer>(
@@ -40,6 +42,8 @@ export function App() {
     setRegionRaw(null);
     setRealmRaw(null);
     setFigureRaw(null);
+    setBeastRaw(null);
+    setArtifactRaw(null);
     setBook(false);
   }, []);
   const setTown = useCallback(
@@ -70,7 +74,29 @@ export function App() {
     },
     [closeAll],
   );
-  const nav = useMemo(() => ({ onRealm: (id: number) => setRealm(id), onFigure: (id: number) => setFigure(id) }), [setRealm, setFigure]);
+  const setBeast = useCallback(
+    (b: number | null) => {
+      closeAll();
+      setBeastRaw(b);
+    },
+    [closeAll],
+  );
+  const setArtifact = useCallback(
+    (a: number | null) => {
+      closeAll();
+      setArtifactRaw(a);
+    },
+    [closeAll],
+  );
+  const nav = useMemo(
+    () => ({
+      onRealm: (id: number) => setRealm(id),
+      onFigure: (id: number) => setFigure(id),
+      onBeast: (id: number) => setBeast(id),
+      onArtifact: (id: number) => setArtifact(id),
+    }),
+    [setRealm, setFigure, setBeast, setArtifact],
+  );
   const [focusCell, setFocusCell] = useState<number | null>(null);
   const [hover, setHover] = useState<{ cell: number | null; town: SettlementState | null; region: number | null }>({
     cell: null,
@@ -105,9 +131,9 @@ export function App() {
   // Keep the URL shareable.
   useEffect(() => {
     if (!api) return;
-    const hash = hashFromState({ settings, year, town, region, realm, figure, book, style, layer: debugLayer });
+    const hash = hashFromState({ settings, year, town, region, realm, figure, beast, artifact, book, style, layer: debugLayer });
     if (location.hash !== hash) history.replaceState(null, '', hash);
-  }, [api, settings, year, town, region, realm, figure, book, style, debugLayer]);
+  }, [api, settings, year, town, region, realm, figure, beast, artifact, book, style, debugLayer]);
 
   // Follow share links and hand-edited hashes.
   useEffect(() => {
@@ -127,6 +153,8 @@ export function App() {
       setRegionRaw(next.region);
       setRealmRaw(next.realm);
       setFigureRaw(next.figure);
+      setBeastRaw(next.beast);
+      setArtifactRaw(next.artifact);
       setBook(next.book);
       setStyle(next.style);
       if (DEBUG_LAYERS.includes(next.layer as DebugLayer)) setDebugLayer(next.layer as DebugLayer);
@@ -164,6 +192,8 @@ export function App() {
   const regionPage = api && !page && validId(region, api.regions().length) ? api.regionPage(region, shownYear) : null;
   const realmPage = api && validId(realm, api.realms().length) ? api.realmPage(realm, shownYear) : null;
   const figurePage = api && validId(figure, api.summary().figures) ? api.figurePage(figure) : null;
+  const beastPage = api && validId(beast, api.summary().beasts) ? api.beastPage(beast) : null;
+  const artifactPage = api && validId(artifact, api.summary().artifacts) ? api.artifactPage(artifact) : null;
 
   return (
     <div className="app">
@@ -266,7 +296,11 @@ export function App() {
         <aside className="side">
           <Nav.Provider value={nav}>
           {api &&
-            (realmPage ? (
+            (beastPage ? (
+              <BeastPanel api={api} page={beastPage} year={shownYear} onBack={() => setBeast(null)} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
+            ) : artifactPage ? (
+              <ArtifactPanel api={api} page={artifactPage} year={shownYear} onBack={() => setArtifact(null)} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
+            ) : realmPage ? (
               <RealmPanel api={api} page={realmPage} onBack={() => setRealm(null)} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
             ) : figurePage ? (
               <FigurePanel

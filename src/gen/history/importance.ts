@@ -31,6 +31,18 @@ const WEIGHT: Record<EventType, number> = {
   winter: 0.5,
   'star.fell': 0.9,
   'settlement.destroyed': 0.7,
+  'beast.arrived': 0.7,
+  'beast.raid': 0.3,
+  'beast.slain': 1,
+  'beast.died': 0.4,
+  'hero.fell': 0.45,
+  'artifact.made': 0.55,
+  'artifact.taken': 0.45,
+  'artifact.lost': 0.4,
+  'artifact.found': 0.55,
+  'faith.founded': 0.5,
+  'temple.built': 0.12,
+  'faith.schism': 0.75,
 };
 
 const DISASTERS = new Set<EventType>(['eruption', 'earthquake', 'tsunami', 'flood', 'plague', 'wildfire', 'winter', 'star.fell']);

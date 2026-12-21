@@ -8,6 +8,7 @@ import { MinHeap } from '../util/heap';
 import { hereditary, makeFigure, pickGovernment, title } from './figures';
 import { DISASTER_RATE, FREQUENCY, buildHazards, disasterName, type DisasterFrequency, type DisasterKind, type Hazards } from './disasters';
 import { computeEras } from './eras';
+import { ARTIFACT_KINDS, BEASTS, artifactName, beastHabitats, beastName, makeFaith, schismName } from './legends';
 import { computeImportance } from './importance';
 import { RouteFinder } from './routes';
 import { baseCapacity, buildSiteMap, scoreSite, type SiteMap } from './sites';
@@ -16,6 +17,10 @@ import {
   POP_STEP,
   TERRITORY_STEP,
   type Actor,
+  type Artifact,
+  type Beast,
+  type BeastKind,
+  type Faith,
   type EventType,
   type Figure,
   type HistEvent,
@@ -240,6 +245,7 @@ export function runHistory(
       owners: [{ year, realm }],
       ruined: null,
       population: [],
+      temple: [],
     };
     settlements.push(s);
     pop.push(people);
@@ -411,8 +417,9 @@ export function runHistory(
     if (f && f.died === null) {
       f.died = year;
       f.deathCause = 'deposed';
-      void fell;
     }
+    // Treasures still in its hands lie in the ruins of its seat.
+    seatFalls(r, capitalOf(r), year, fell, -1);
     for (const [key] of [...alliances]) {
       const [a, b] = key.split(',').map(Number);
       if (a === r || b === r) alliances.delete(key);
@@ -783,6 +790,7 @@ export function runHistory(
       { cell: T.cell, settlement: s },
     );
     if (!realmAlive[realm]) return;
+    if (wasCapital) seatFalls(realm, s, year, ev, -1);
     if (!aliveIn(realm).length) realmFalls(realm, year, ev);
     else if (wasCapital) moveCapital(realm, year, ev);
   }
@@ -1009,6 +1017,7 @@ export function runHistory(
       else cull(s, r.range(0.05, 0.2));
     }
     scars.push({ kind: 'crater', cells: Int32Array.from([c]), from: year, to: null, event: ev });
+    lastStar = { year, cell: c, event: ev };
   }
 
   function disasters(year: number): void {
@@ -1023,6 +1032,328 @@ export function runHistory(
     if (roll('wildfire')) wildfire(year, r);
     if (year - lastEruption === 1 ? r.chance(0.35) : roll('winter')) winter(year, r);
     if (roll('star')) fallingStar(year, r);
+  }
+
+  // ---- Faith (DESIGN.md §4.9 Faith): temples spread along the trade roads; far-flung temples split away. ----
+  const faiths: Faith[] = [];
+  const faithOfCulture = new Map<number, number>();
+  /** The trade event behind each link, so a faith that travels a road can cite it. */
+  const linkEvent = new Map<string, number>();
+  const templeFaith = (s: number) => {
+    const t = settlements[s]!.temple;
+    return t.length ? t[t.length - 1]!.faith : -1;
+  };
+  const realmFaith = (realm: number) => templeFaith(capitalOf(realm));
+
+  function foundFaith(culture: number, year: number, cell: number, cause: number, r: Rng): number {
+    const c = cultures[culture]!;
+    let made = makeFaith(c.race, c.language, r);
+    for (let k = 0; k < 8 && faiths.some((x) => x.deity === made.deity); k++) made = makeFaith(c.race, c.language, r);
+    const id = faiths.length;
+    const ev = record('faith.founded', year, [{ role: 'faith', ref: { kind: 'faith', id } }], [cause], { faith: made.name, deity: made.deity, domain: made.domain, race: c.race }, { cell });
+    faiths.push({ id, name: made.name, deity: made.deity, domain: made.domain, culture, founded: year, parent: -1, cell, event: ev });
+    return id;
+  }
+
+  function buildTemple(s: number, faith: number, year: number, cause: number, from: string): void {
+    const T = settlements[s]!;
+    const rededicated = T.temple.length > 0;
+    const ev = record(
+      'temple.built',
+      year,
+      [
+        { role: 'settlement', ref: { kind: 'settlement', id: s } },
+        { role: 'faith', ref: { kind: 'faith', id: faith } },
+      ],
+      [cause],
+      { name: T.name, faith: faiths[faith]!.name, deity: faiths[faith]!.deity, domain: faiths[faith]!.domain, from, rededicated: rededicated ? 1 : 0 },
+      { cell: T.cell, settlement: s },
+    );
+    T.temple.push({ year, faith, event: ev });
+  }
+
+  function spreadFaith(year: number, r: Rng): void {
+    for (const T of settlements) {
+      const s = T.id;
+      if (!alive[s] || tierOf(pop[s]!) === 0) continue;
+      const own = templeFaith(s);
+      // A town without a temple builds one: to its partners' god, or its own realm's.
+      const partners = links[s]!.filter((t) => alive[t] && templeFaith(t) >= 0);
+      if (own < 0) {
+        if (!r.chance(0.35)) continue;
+        const realm = realmOf(s);
+        const home = realmAlive[realm] ? realmFaith(realm) : -1;
+        const via = partners.length && (home < 0 || r.chance(0.3)) ? r.pick(partners) : -1;
+        const faith = via >= 0 ? templeFaith(via) : home >= 0 ? home : (faithOfCulture.get(T.culture) ?? -1);
+        if (faith < 0) continue;
+        const cause = via >= 0 ? (linkEvent.get(pairKey(s, via)) ?? -1) : settlements[capitalOf(realm)]!.temple.at(-1)?.event ?? -1;
+        buildTemple(s, faith, year, cause, via >= 0 ? settlements[via]!.name : '');
+      } else if (partners.length && r.chance(0.03)) {
+        // Now and then a town turns to the god its traders bring.
+        const via = r.pick(partners);
+        const faith = templeFaith(via);
+        if (faith !== own) buildTemple(s, faith, year, linkEvent.get(pairKey(s, via)) ?? -1, settlements[via]!.name);
+      }
+    }
+  }
+
+  function schisms(year: number, r: Rng): void {
+    const count = faiths.length;
+    for (let f = 0; f < count; f++) {
+      const F = faiths[f]!;
+      const far = settlements.filter((t) => alive[t.id] && templeFaith(t.id) === f && dist(t.cell, F.cell) > 650).map((t) => t.id);
+      if (far.length < 4 || !r.chance(0.2)) continue;
+      const cx = far.reduce((a, t) => a + mesh.x[settlements[t]!.cell]!, 0) / far.length;
+      const cy = far.reduce((a, t) => a + mesh.y[settlements[t]!.cell]!, 0) / far.length;
+      const id = faiths.length;
+      let root = f;
+      while (faiths[root]!.parent >= 0) root = faiths[root]!.parent;
+      let name = schismName(faiths[root]!.name, cx - mesh.x[F.cell]!, cy - mesh.y[F.cell]!, r);
+      for (let k = 0; k < 6 && faiths.some((x) => x.name === name); k++) name = schismName(faiths[root]!.name, 0, 0, r);
+      if (faiths.some((x) => x.name === name)) continue;
+      const first = far[0]!;
+      const ev = record(
+        'faith.schism',
+        year,
+        [
+          { role: 'faith', ref: { kind: 'faith', id } },
+          { role: 'parent', ref: { kind: 'faith', id: f } },
+        ],
+        [settlements[first]!.temple.at(-1)!.event],
+        { faith: name, parent: F.name, deity: F.deity, temples: far.length, seat: settlements[first]!.name },
+        { cell: settlements[first]!.cell, settlement: first },
+      );
+      faiths.push({ id, name, deity: F.deity, domain: F.domain, culture: F.culture, founded: year, parent: f, cell: settlements[first]!.cell, event: ev });
+      for (const t of far) settlements[t]!.temple.push({ year, faith: id, event: ev });
+    }
+  }
+
+  // ---- Artifacts: made by a master's hand, carried by realms, taken, lost and found. ----
+  const artifacts: Artifact[] = [];
+  const holderOf = (a: number) => artifacts[a]!.holders[artifacts[a]!.holders.length - 1]!;
+  const heldBy = (kind: Artifact['holders'][number]['kind'], id: number) => artifacts.filter((a) => holderOf(a.id).kind === kind && holderOf(a.id).id === id).map((a) => a.id);
+  let lastStar = { year: -1000, cell: -1, event: -1 };
+
+  function moveArtifact(a: number, year: number, kind: Artifact['holders'][number]['kind'], id: number, type: 'artifact.taken' | 'artifact.lost' | 'artifact.found', actors: Actor[], cause: number, facts: Record<string, string | number>, cell?: number): void {
+    const A = artifacts[a]!;
+    const ev = record(type, year, [{ role: 'artifact', ref: { kind: 'artifact', id: a } }, ...actors], [cause], { artifact: A.name, kind: A.kind, ...facts }, cell !== undefined ? { cell } : undefined);
+    A.holders.push({ year, kind, id, event: ev });
+  }
+
+  /** A realm's treasures change hands when its seat is taken, or lie in the ruin when it is destroyed. */
+  function seatFalls(realm: number, town: number, year: number, cause: number, taker: number): void {
+    for (const a of heldBy('realm', realm)) {
+      if (taker >= 0)
+        moveArtifact(a, year, 'realm', taker, 'artifact.taken', [{ role: 'taker', ref: { kind: 'realm', id: taker } }, { role: 'loser', ref: { kind: 'realm', id: realm } }], cause, { taker: realms[taker]!.name, loser: realms[realm]!.name, town: settlements[town]!.name }, settlements[town]!.cell);
+      else
+        moveArtifact(a, year, 'ruin', town, 'artifact.lost', [{ role: 'settlement', ref: { kind: 'settlement', id: town } }], cause, { place: settlements[town]!.name, how: 'ruin' }, settlements[town]!.cell);
+    }
+  }
+
+  function makeArtifact(year: number, r: Rng): void {
+    const all = living().filter((s) => tierOf(pop[s.id]!) >= 1);
+    const near = lastStar.cell >= 0 && year - lastStar.year <= 30 ? all.filter((s) => dist(s.cell, lastStar.cell) < 700) : [];
+    // A star that fell far from every town leaves the smiths to ordinary metal.
+    const star = near.length > 0;
+    const towns = star ? near : all;
+    if (!towns.length) return;
+    // Dwarves are the great smiths, so their towns are picked more often.
+    const pool = towns.flatMap((s) => (cultures[s.culture]!.race === 'dwarf' ? [s, s, s] : [s]));
+    const T = r.pick(pool);
+    const realm = realmOf(T.id);
+    if (!realmAlive[realm]) return;
+    const maker = newFigure(realm, 'artisan', year, -1, r);
+    const kind = r.pick(ARTIFACT_KINDS);
+    const id = artifacts.length;
+    const name = artifactName(kind, r, star);
+    const ev = record(
+      'artifact.made',
+      year,
+      [
+        { role: 'artifact', ref: { kind: 'artifact', id } },
+        { role: 'maker', ref: { kind: 'figure', id: maker.id } },
+        { role: 'realm', ref: { kind: 'realm', id: realm } },
+      ],
+      star ? [lastStar.event] : [],
+      { artifact: name, kind, maker: maker.name, town: T.name, realm: realms[realm]!.name, starMetal: star ? 1 : 0, race: cultures[T.culture]!.race },
+      { cell: T.cell, settlement: T.id },
+    );
+    maker.event = ev;
+    artifacts.push({ id, name, kind, made: year, maker: maker.id, event: ev, holders: [{ year, kind: 'realm', id: realm, event: ev }] });
+  }
+
+  /** Lost treasures turn up again: a realm with a town near the ruin or lair digs them out. */
+  function findLost(year: number, r: Rng): void {
+    for (const A of artifacts) {
+      const h = holderOf(A.id);
+      if ((h.kind !== 'ruin' && h.kind !== 'lair' && h.kind !== 'field') || !r.chance(0.01)) continue;
+      const cell = h.kind === 'ruin' ? settlements[h.id]!.cell : h.kind === 'field' ? h.id : beasts[h.id]!.lair;
+      const t = nearestTown(cell);
+      if (t < 0 || dist(settlements[t]!.cell, cell) > 250) continue;
+      const realm = realmOf(t);
+      if (!realmAlive[realm]) continue;
+      const place =
+        h.kind === 'ruin'
+          ? `the ruins of ${settlements[h.id]!.name}`
+          : h.kind === 'field'
+            ? `the field of the ${String(events[h.event]!.facts.place)}`
+            : `the lair of ${beasts[h.id]!.name}`;
+      moveArtifact(A.id, year, 'realm', realm, 'artifact.found', [{ role: 'finder', ref: { kind: 'realm', id: realm } }], h.event, { finder: realms[realm]!.name, place, hero: '' }, cell);
+    }
+  }
+
+  // ---- Beasts and heroes (DESIGN.md §4.9 Beasts). ----
+  const beasts: Beast[] = [];
+  const habitats = beastHabitats(world);
+  const beastRaids: number[] = [];
+  const beastFated: number[] = [];
+  const lastVictim: number[] = [];
+
+  function beastArrives(year: number, r: Rng): void {
+    const ruins = settlements.filter((s) => s.ruined !== null && year - s.ruined >= 20);
+    const options: BeastKind[] = (['dragon', 'giant', 'troll', 'hydra'] as const).filter((k) => habitats[k].length > 0);
+    if (ruins.length) options.push('lich');
+    if (!options.length) return;
+    const kind = r.pick(options);
+    let lair: number;
+    let villain = -1;
+    let cause = -1;
+    let name: string;
+    if (kind === 'lich') {
+      // A sorcerer of the realm that lost the town rises in its ruins.
+      const ruin = r.pick(ruins);
+      lair = ruin.cell;
+      const owner = ruin.owners.at(-1)!.realm;
+      const near = nearestTown(ruin.cell);
+      const realm = realmAlive[owner] ? owner : near >= 0 ? realmOf(near) : -1;
+      if (realm < 0 || !realmAlive[realm]) return;
+      const sorcerer = newFigure(realm, 'villain', year, -1, r);
+      // Undying: only a hero ends it.
+      sorcerer.fated = Number.MAX_SAFE_INTEGER;
+      villain = sorcerer.id;
+      name = beastName('lich', r, sorcerer.name);
+      for (let i = events.length - 1; i >= 0 && cause < 0; i--) {
+        const e = events[i]!;
+        if ((e.type === 'settlement.razed' || e.type === 'settlement.destroyed') && e.place?.settlement === ruin.id) cause = i;
+      }
+    } else {
+      // Off in the wilds, but within striking distance of somebody.
+      const pool = habitats[kind];
+      const want = BEASTS[kind].range * 0.55;
+      const miss = (c: number) => {
+        const t = nearestTown(c);
+        return t < 0 ? Infinity : Math.abs(dist(settlements[t]!.cell, c) - want);
+      };
+      let best = r.pick(pool);
+      for (let k = 0; k < 8; k++) {
+        const c = r.pick(pool);
+        if (miss(c) < miss(best)) best = c;
+      }
+      lair = best;
+      name = beastName(kind, r);
+    }
+    const id = beasts.length;
+    const near = nearestTown(lair);
+    const actors: Actor[] = [{ role: 'beast', ref: { kind: 'beast', id } }];
+    if (villain >= 0) actors.push({ role: 'villain', ref: { kind: 'figure', id: villain } });
+    const ev = record(
+      'beast.arrived',
+      year,
+      actors,
+      cause >= 0 ? [cause] : [],
+      { beast: name, kind, near: near >= 0 ? settlements[near]!.name : '', km: near >= 0 ? Math.round(dist(settlements[near]!.cell, lair)) : 0, ruin: kind === 'lich' ? settlements.find((s) => s.cell === lair)!.name : '', villain: villain >= 0 ? figures[villain]!.name : '' },
+      { cell: lair },
+    );
+    if (villain >= 0) figures[villain]!.event = ev;
+    beasts.push({ id, kind, name, lair, arrived: year, died: null, slainBy: -1, villain, event: ev });
+    beastRaids.push(0);
+    lastVictim.push(-1);
+    const [lo, hi] = BEASTS[kind].life;
+    beastFated.push(year + r.int(lo, hi));
+  }
+
+  function beastRaid(b: number, year: number, r: Rng): void {
+    const B = beasts[b]!;
+    const info = BEASTS[B.kind];
+    const targets = living().filter((s) => dist(s.cell, B.lair) <= info.range);
+    if (!targets.length) return;
+    // Dragons go for the fattest prize; the rest take what is near.
+    const T = B.kind === 'dragon' ? targets.reduce((a, s) => (pop[s.id]! > pop[a.id]! ? s : a)) : r.pick(targets);
+    const realm = realmOf(T.id);
+    const deaths = cull(T.id, r.range(0.02, 0.06) + 0.08 * info.power);
+    beastRaids[b]!++;
+    lastVictim[b] = realm;
+    const ev = record(
+      'beast.raid',
+      year,
+      [
+        { role: 'beast', ref: { kind: 'beast', id: b } },
+        { role: 'victim', ref: { kind: 'settlement', id: T.id } },
+        { role: 'realm', ref: { kind: 'realm', id: realm } },
+      ],
+      beastRaids[b] === 1 ? [B.event] : [],
+      { beast: B.name, kind: B.kind, name: T.name, deaths, pop: Math.round(pop[T.id]!) },
+      { cell: T.cell, settlement: T.id },
+    );
+    // A hoarder carries off the realm's treasures when it strikes the seat.
+    if (info.hoards && realmAlive[realm] && capitalOf(realm) === T.id) {
+      for (const a of heldBy('realm', realm)) {
+        if (!r.chance(0.5)) continue;
+        moveArtifact(a, year, 'beast', b, 'artifact.taken', [{ role: 'beast', ref: { kind: 'beast', id: b } }, { role: 'loser', ref: { kind: 'realm', id: realm } }], ev, { taker: B.name, loser: realms[realm]!.name, town: T.name }, T.cell);
+      }
+    }
+    if (tierOf(pop[T.id]!) === 0 && r.chance(0.1 * info.power)) destroyTown(T.id, year, 'ravaged', ev, B.name);
+  }
+
+  function heroQuest(b: number, year: number, r: Rng): void {
+    const B = beasts[b]!;
+    const realm = lastVictim[b]!;
+    if (realm < 0 || !realmAlive[realm]) return;
+    const hero = newFigure(realm, 'hero', year, -1, r);
+    const bold = (hero.traits.includes('warlike') ? 0.1 : 0) + (hero.traits.includes('clever') ? 0.1 : 0) - (hero.traits.includes('weak') ? 0.15 : 0);
+    const win = r.chance(0.7 - 0.45 * BEASTS[B.kind].power + bold);
+    const actors: Actor[] = [
+      { role: 'hero', ref: { kind: 'figure', id: hero.id } },
+      { role: 'beast', ref: { kind: 'beast', id: b } },
+      { role: 'realm', ref: { kind: 'realm', id: realm } },
+    ];
+    let lastRaid = -1;
+    for (let i = events.length - 1; i >= 0 && lastRaid < 0; i--) if (events[i]!.type === 'beast.raid' && events[i]!.actors[0]!.ref.id === b && events[i]!.actors[0]!.ref.kind === 'beast') lastRaid = i;
+    if (win) {
+      const hoard = heldBy('beast', b);
+      const ev = record('beast.slain', year, actors, [lastRaid], { beast: B.name, kind: B.kind, hero: hero.name, realm: realms[realm]!.name, raids: beastRaids[b]!, treasures: hoard.length }, { cell: B.lair });
+      hero.event = ev;
+      B.died = year;
+      B.slainBy = hero.id;
+      if (B.villain >= 0) {
+        figures[B.villain]!.died = year;
+        figures[B.villain]!.deathCause = 'slain';
+      }
+      for (const a of hoard)
+        moveArtifact(a, year, 'realm', realm, 'artifact.found', [{ role: 'finder', ref: { kind: 'realm', id: realm } }, { role: 'hero', ref: { kind: 'figure', id: hero.id } }], ev, { finder: realms[realm]!.name, place: `the hoard of ${B.name}`, hero: hero.name }, B.lair);
+    } else {
+      const ev = record('hero.fell', year, actors, [lastRaid], { beast: B.name, kind: B.kind, hero: hero.name, realm: realms[realm]!.name }, { cell: B.lair });
+      hero.event = ev;
+      hero.died = year;
+      hero.deathCause = 'beast';
+    }
+  }
+
+  function beasts_(year: number): void {
+    const r = rng.fork('beasts', year);
+    const awake = beasts.filter((b) => b.died === null).length;
+    if (year >= 20 && awake < 4 && r.chance(0.018)) beastArrives(year, r);
+    for (const B of beasts) {
+      if (B.died !== null) continue;
+      if (year >= beastFated[B.id]!) {
+        B.died = year;
+        const ev = record('beast.died', year, [{ role: 'beast', ref: { kind: 'beast', id: B.id } }], [B.event], { beast: B.name, kind: B.kind, raids: beastRaids[B.id]!, treasures: heldBy('beast', B.id).length }, { cell: B.lair });
+        for (const a of heldBy('beast', B.id)) artifacts[a]!.holders.push({ year, kind: 'lair', id: B.id, event: ev });
+        continue;
+      }
+      if (year > B.arrived && r.chance(BEASTS[B.kind].raid)) beastRaid(B.id, year, r);
+      if (beastRaids[B.id]! >= 2 && r.chance(0.04 + 0.015 * beastRaids[B.id]!)) heroQuest(B.id, year, r);
+    }
   }
 
   // ---- Year 0: the founding groups arrive. ----
@@ -1076,6 +1407,8 @@ export function runHistory(
       );
       realm.capitals[0]!.event = realm.foundingEvent;
       crown(realmId, newFigure(realmId, 'ruler', 0, -1, r0), 0, 'founder', [realm.foundingEvent]);
+      if (!faithOfCulture.has(group.culture)) faithOfCulture.set(group.culture, foundFaith(group.culture, 0, s.cell, realm.foundingEvent, r0));
+      buildTemple(s.id, faithOfCulture.get(group.culture)!, 0, realm.foundingEvent, '');
     }
     for (let a = 0; a < realms.length; a++) {
       for (let b = a + 1; b < realms.length; b++) {
@@ -1194,6 +1527,7 @@ export function runHistory(
             { cell: settlements[a]!.cell, settlement: a },
           );
           if (route) routes.push({ id: routes.length, a, b, year, kind: route.kind, cells: Int32Array.from(route.path), event: ev });
+          linkEvent.set(pairKey(a, b), ev);
         }
       }
     }
@@ -1456,7 +1790,15 @@ export function runHistory(
         if (general && general.event < 0) general.event = battle;
         // A warlike ruler leads from the front, and may fall there.
         const loser = won ? def : att;
-        if (hasTrait(loser, 'warlike') && r.chance(0.12)) rulerDies(loser, year, 'battle', [battle], rng.fork('politics', year, loser, 'battle'));
+        if (hasTrait(loser, 'warlike') && r.chance(0.12)) {
+          rulerDies(loser, year, 'battle', [battle], rng.fork('politics', year, loser, 'battle'));
+          // A ruler who falls in battle may take a treasure down with them.
+          const carried = heldBy('realm', loser);
+          if (carried.length && r.chance(0.6)) {
+            const cell = events[battle]!.place!.cell;
+            moveArtifact(carried[0]!, year, 'field', cell, 'artifact.lost', [{ role: 'realm', ref: { kind: 'realm', id: loser } }], battle, { place: String(events[battle]!.facts.name), how: 'battle' }, cell);
+          }
+        }
 
         if (won) {
           const hatred = raceA !== raceD ? 0.15 : 0;
@@ -1483,6 +1825,7 @@ export function runHistory(
               { cell: T.cell, settlement: target },
             );
             addGrudge(def, att, last, wasCapital ? 1.2 : 0.8, T.name);
+            if (wasCapital) seatFalls(def, target, year, last, -1);
             // Survivors flee to found a new home in their own lands.
             const home = aliveIn(def);
             if (home.length && r.chance(0.7)) {
@@ -1505,6 +1848,7 @@ export function runHistory(
               { cell: T.cell, settlement: target },
             );
             addGrudge(def, att, last, wasCapital ? 0.9 : 0.5, T.name);
+            if (wasCapital) seatFalls(def, target, year, last, att);
             if (wasCapital) war.exhaustion[1 - i] = war.exhaustion[1 - i]! + 0.3;
             war.gains++;
           }
@@ -1546,6 +1890,16 @@ export function runHistory(
       });
     }
 
+    // Heroes, villains and beasts; treasures made and found; faith along the roads.
+    beasts_(year);
+    {
+      const r = rng.fork('legends', year);
+      if (year > 0 && r.chance(0.04)) makeArtifact(year, r);
+      findLost(year, r);
+      if (year % TERRITORY_STEP === 0 && year > 0) spreadFaith(year, r);
+      if (year % 10 === 0 && year > 0) schisms(year, r);
+    }
+
     // Map snapshot after the year's conquests and razings, so the map agrees with the year's events.
     // The sim itself keeps using the territory it computed before the battles.
     if (year % TERRITORY_STEP === 0 || year === years - 1) {
@@ -1579,6 +1933,9 @@ export function runHistory(
     figures,
     scars,
     eras: [],
+    beasts,
+    artifacts,
+    faiths,
   };
   h.eras = computeEras(h);
   return h;

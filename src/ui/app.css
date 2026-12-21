@@ -107,3 +107,7 @@ ol.people .known { margin: 0.15rem 0 0; font-size: 0.85rem; }
 .book-button { font: inherit; font-size: 0.9rem; padding: 0.25rem 0.8rem; border: 1px solid #806a48; border-radius: 3px; background: #e8d7ae; color: var(--ink); cursor: pointer; letter-spacing: 0.04em; }
 .book-button.on, .book-button:hover { background: #f3e9d2; }
 .era-name { margin: 0; font-style: italic; color: var(--accent); }
+.hook { background: #f6e7c4; border-left: 3px solid #b08a35; padding: 0.3rem 0.5rem; }
+ul.things li { margin-bottom: 0.45rem; }
+ul.things .known { font-size: 0.85rem; }
+ul.things li.lost .known { color: #8a5a10; font-style: italic; }
