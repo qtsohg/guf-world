@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { worldApi, type SettlementState, type WorldApi } from '../gen/api';
 import { CELL_OPTIONS, type Settings } from '../gen/settings';
 import { generator } from '../worker/client';
-import { MapView } from './MapView';
-import { TownPanel, YearPanel } from './Panels';
+import { DEBUG_LAYERS, type DebugLayer } from '../render/debug';
+import { MapView, type MapStyle } from './MapView';
+import { RegionPanel, TownPanel, YearPanel } from './Panels';
 import { Timeline } from './Timeline';
 import { hashFromState, stateFromHash } from './url';
 
@@ -23,9 +24,25 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [totalMs, setTotalMs] = useState(0);
   const [year, setYear] = useState<number>(initial.year ?? -1);
-  const [town, setTown] = useState<number | null>(initial.town);
+  const [town, setTownRaw] = useState<number | null>(initial.town);
+  const [region, setRegionRaw] = useState<number | null>(initial.region);
+  const [style, setStyle] = useState<MapStyle>(initial.style);
+  const [debugLayer, setDebugLayer] = useState<DebugLayer>('elevation');
+  // One page at a time: opening a town closes a region and the other way round.
+  const setTown = useCallback((t: number | null | ((t: number | null) => number | null)) => {
+    setTownRaw(t);
+    if (typeof t === 'number') setRegionRaw(null);
+  }, []);
+  const setRegion = useCallback((r: number | null) => {
+    setRegionRaw(r);
+    if (r !== null) setTownRaw(null);
+  }, []);
   const [focusCell, setFocusCell] = useState<number | null>(null);
-  const [hover, setHover] = useState<{ cell: number | null; town: SettlementState | null }>({ cell: null, town: null });
+  const [hover, setHover] = useState<{ cell: number | null; town: SettlementState | null; region: number | null }>({
+    cell: null,
+    town: null,
+    region: null,
+  });
   const request = useRef(0);
 
   // Generate whenever settings change.
@@ -41,7 +58,8 @@ export function App() {
         setApi(a);
         setTotalMs(performance.now() - t0);
         setYear((y) => (y < 0 || y >= a.years ? a.years - 1 : y));
-        setTown((t) => (t !== null && t < a.summary().settlements ? t : null));
+        setTownRaw((t) => (t !== null && t < a.summary().settlements ? t : null));
+        setRegionRaw((r) => (r !== null && r < a.regions().length ? r : null));
       })
       .finally(() => {
         if (id === request.current) setBusy(false);
@@ -51,9 +69,9 @@ export function App() {
   // Keep the URL shareable.
   useEffect(() => {
     if (!api) return;
-    const hash = hashFromState({ settings, year, town });
+    const hash = hashFromState({ settings, year, town, region, style });
     if (location.hash !== hash) history.replaceState(null, '', hash);
-  }, [api, settings, year, town]);
+  }, [api, settings, year, town, region, style]);
 
   // Follow share links and hand-edited hashes.
   useEffect(() => {
@@ -64,7 +82,9 @@ export function App() {
       );
       setSeedDraft(next.settings.seed);
       setYear(next.year ?? -1);
-      setTown(next.town);
+      setTownRaw(next.town);
+      setRegionRaw(next.region);
+      setStyle(next.style);
     };
     addEventListener('hashchange', onHash);
     return () => removeEventListener('hashchange', onHash);
@@ -73,7 +93,8 @@ export function App() {
   const applySeed = useCallback((seed: string) => {
     const trimmed = seed.trim() || '42';
     setSeedDraft(trimmed);
-    setTown(null);
+    setTownRaw(null);
+    setRegionRaw(null);
     setYear(-1);
     setSettings((s) => ({ ...s, seed: trimmed, historySeed: '' }));
   }, []);
@@ -86,14 +107,20 @@ export function App() {
       if (!api || (e.target as HTMLElement).tagName === 'INPUT') return;
       if (e.key === 'ArrowRight') setYear((y) => Math.min(api.years - 1, y + (e.shiftKey ? 10 : 1)));
       if (e.key === 'ArrowLeft') setYear((y) => Math.max(0, y - (e.shiftKey ? 10 : 1)));
-      if (e.key === 'Escape') setTown(null);
+      if (e.key === 'Escape') {
+        setTownRaw(null);
+        setRegionRaw(null);
+      }
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
   }, [api]);
 
   const shownYear = api ? Math.max(0, Math.min(api.years - 1, year)) : 0;
-  const page = api && town !== null ? api.settlementPage(town, shownYear) : null;
+  // Ids can come from a hand-edited link or a previous world: only open pages that exist.
+  const validId = (id: number | null, count: number): id is number => id !== null && Number.isInteger(id) && id >= 0 && id < count;
+  const page = api && validId(town, api.summary().settlements) ? api.settlementPage(town, shownYear) : null;
+  const regionPage = api && !page && validId(region, api.regions().length) ? api.regionPage(region, shownYear) : null;
 
   return (
     <div className="app">
@@ -118,7 +145,7 @@ export function App() {
             type="button"
             title="Same land, new history"
             onClick={() => {
-              setTown(null);
+              setTownRaw(null);
               setSettings((s) => ({ ...s, historySeed: randomSeed() }));
             }}
           >
@@ -135,6 +162,22 @@ export function App() {
             </select>
           </label>
         </form>
+        <div className="styles" role="group" aria-label="Map style">
+          {(['atlas', 'political', 'debug'] as const).map((st) => (
+            <button key={st} className={st === style ? 'on' : ''} onClick={() => setStyle(st)}>
+              {st[0]!.toUpperCase() + st.slice(1)}
+            </button>
+          ))}
+          {style === 'debug' && (
+            <select value={debugLayer} onChange={(e) => setDebugLayer(e.target.value as DebugLayer)} aria-label="Debug layer">
+              {DEBUG_LAYERS.map((l) => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
         <div className="status">
           {busy ? 'Generating…' : api ? `${api.summary().settlements} settlements · ${totalMs.toFixed(0)} ms` : ''}
           {api && <span className="version">v{api.version}</span>}
@@ -147,10 +190,14 @@ export function App() {
             <MapView
               api={api}
               year={shownYear}
+              style={style}
+              debugLayer={debugLayer}
               selected={town}
+              selectedRegion={region}
               focusCell={focusCell}
               onSelect={(id) => setTown(id)}
-              onHover={(cell, t) => setHover({ cell, town: t })}
+              onSelectRegion={(id) => setRegion(id)}
+              onHover={(cell, t, r) => setHover({ cell, town: t, region: r })}
             />
           )}
         </section>
@@ -165,6 +212,16 @@ export function App() {
                 onTown={setTown}
                 onFocus={setFocusCell}
               />
+            ) : regionPage ? (
+              <RegionPanel
+                api={api}
+                page={regionPage}
+                year={shownYear}
+                onBack={() => setRegion(null)}
+                onYear={setYear}
+                onTown={setTown}
+                onFocus={setFocusCell}
+              />
             ) : (
               <YearPanel api={api} year={shownYear} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
             ))}
@@ -173,19 +230,29 @@ export function App() {
 
       {api && <Timeline api={api} year={shownYear} onYear={setYear} onStep={step} />}
 
-      <footer className="info">{api && <HoverInfo api={api} year={shownYear} cell={hover.cell} town={hover.town} />}</footer>
+      <footer className="info">{api && <HoverInfo api={api} year={shownYear} cell={hover.cell} town={hover.town} region={hover.region} />}</footer>
     </div>
   );
 }
 
-function HoverInfo({ api, year, cell, town }: { api: WorldApi; year: number; cell: number | null; town: SettlementState | null }) {
+interface HoverProps {
+  api: WorldApi;
+  year: number;
+  cell: number | null;
+  town: SettlementState | null;
+  region: number | null;
+}
+
+function HoverInfo({ api, year, cell, town, region }: HoverProps) {
   if (cell === null) return <span>Drag the timeline to travel through history. Arrow keys step a year (Shift for ten).</span>;
+  const named = region !== null ? api.regions()[region]!.name : '';
   const c = api.cell(cell);
   const owner = api.territoryAt(year)[cell]!;
   const realm = owner >= 0 ? api.realms()[owner]!.name : null;
   return (
     <span>
       {town && <strong>{town.name} · </strong>}
+      {!town && named && <strong>{named.replace(/^the /, 'The ')} · </strong>}
       {c.water ? c.biome : `${c.biome}, ${c.heightM.toLocaleString('en-GB')} m, ${c.temperatureC} °C, ${c.rainfallMm} mm rain`}
       {c.river && ' · river'}
       {realm && ` · ${realm}`}

@@ -1,5 +1,7 @@
 export { Biome } from '../biomes/biomes';
-import { BIOME_INFO, type Biome } from '../biomes/biomes';
+export { RegionKind } from '../regions/regions';
+import { BIOME_INFO, Biome as BiomeId, type Biome } from '../biomes/biomes';
+import { REGION_KIND_NAMES, type RegionKind } from '../regions/regions';
 import { TIER_NAMES, tierOf } from '../history/sim';
 import { POP_STEP, type EventType, type HistEvent, type Settlement } from '../history/types';
 import { describeEvent } from '../lore/text';
@@ -47,6 +49,15 @@ export interface WorldApi {
   /** Every event at or above an importance, in order. The chronicle. */
   chronicle(minImportance?: number): EventView[];
 
+  // Regions and routes (M2)
+  /** Named forests, ranges, hills, deserts, plains, seas and lakes. */
+  regions(): RegionInfo[];
+  regionPage(id: number, year: number): RegionPage;
+  /** Trade paths in use in a year: roads, tracks and sea routes. */
+  routesAt(year: number): RouteView[];
+  /** The fiercest battlefields up to a year, for map markers. */
+  battlefieldsAt(year: number, max?: number): EventView[];
+
   summary(): WorldSummary;
 }
 
@@ -57,6 +68,49 @@ export interface CellLayers {
   river: Uint8Array;
   flow: Float32Array;
   downhill: Int32Array;
+  temperature: Float32Array;
+  rainfall: Float32Array;
+  regionOf: Int32Array;
+}
+
+export interface RegionInfo {
+  id: number;
+  kind: RegionKind;
+  /** "forest", "mountains", "sea"... */
+  kindName: string;
+  /** Empty for small unnamed pieces. */
+  name: string;
+  meaning: string;
+  cells: number;
+  areaKm2: number;
+  labelCell: number;
+  /** Main axis in radians (0 = east) and its length in km. */
+  angle: number;
+  lengthKm: number;
+}
+
+export interface RegionPage {
+  region: RegionInfo;
+  /** Who named it: the first realm to hold it (with its founding event), or the nearest people. */
+  namedBy: { people: string; realm: RealmInfo | null; year: number | null; event: EventView | null } | null;
+  /** Realms holding part of it in the year, biggest share first. */
+  holders: { realm: RealmInfo; share: number }[];
+  /** Settlements inside it in the year, biggest first. */
+  settlements: SettlementState[];
+  /** The biggest events that happened inside it up to the year, in time order. */
+  keyMoments: EventView[];
+}
+
+export interface RouteView {
+  id: number;
+  kind: 'land' | 'sea';
+  /** Settlement ids at each end. */
+  a: number;
+  b: number;
+  since: number;
+  cells: Int32Array;
+  /** The trade.established event behind it. */
+  event: number;
 }
 
 export interface CellInfo {
@@ -88,6 +142,10 @@ export interface SettlementState {
   race: RaceId;
   population: number;
   tier: 'village' | 'town' | 'city' | 'ruin';
+  /** Seat of a realm in this year. */
+  capital: boolean;
+  /** On the sea coast. */
+  port: boolean;
 }
 
 export interface EventView {
@@ -199,20 +257,49 @@ export function worldApi(world: World): WorldApi {
     return s.population[Math.max(0, Math.min(s.population.length - 1, i))]!;
   };
 
+  const coastal = (c: number) => {
+    for (let k = m.nbrOffset[c]!; k < m.nbrOffset[c + 1]!; k++) if (world.biome[m.nbrIndex[k]!] === BiomeId.Ocean) return true;
+    return false;
+  };
+
   const stateAt = (s: Settlement, year: number): SettlementState | null => {
     if (s.founded > year) return null;
     const ruined = s.ruined !== null && s.ruined <= year;
     const population = ruined ? 0 : popAt(s, year);
+    const realm = ownerAt(s, year);
+    const r = h.realms[realm]!;
     return {
       id: s.id,
       name: s.name,
       cell: s.cell,
-      realm: ownerAt(s, year),
+      realm,
       race: raceOf(s),
       population,
       tier: ruined ? 'ruin' : TIER_NAMES[tierOf(population)],
+      capital: !ruined && r.capital === s.id && (r.fell === null || r.fell > year),
+      port: coastal(s.cell),
     };
   };
+
+  const regionsOf = world.regions;
+  const regionInfo = (id: number): RegionInfo => {
+    const r = regionsOf.regions[id]!;
+    return {
+      id,
+      kind: r.kind,
+      kindName: REGION_KIND_NAMES[r.kind],
+      name: r.name,
+      meaning: r.meaning,
+      cells: r.cells,
+      areaKm2: r.areaKm2,
+      labelCell: r.labelCell,
+      angle: r.angle,
+      lengthKm: r.lengthKm,
+    };
+  };
+  const allRegions = regionsOf.regions.map((r) => regionInfo(r.id));
+  const realmFounding = new Map<number, number>();
+  for (const e of h.events) if (e.type === 'realm.founded') realmFounding.set(e.actors[0]!.ref.id, e.id);
 
   // Wars as intervals, from declaration to peace or a realm's fall.
   const wars: { attacker: number; defender: number; since: number; until: number; event: number }[] = [];
@@ -279,6 +366,9 @@ export function worldApi(world: World): WorldApi {
       river: world.rivers.river,
       flow: world.rivers.flow,
       downhill: world.rivers.downhill,
+      temperature: world.climate.temperature,
+      rainfall: world.climate.rainfall,
+      regionOf: regionsOf.regionOf,
     }),
 
     realms: () => h.realms.map((r) => realmInfo(r.id)),
@@ -361,6 +451,59 @@ export function worldApi(world: World): WorldApi {
     warsAt: (year) =>
       wars.filter((w) => w.since <= year && year < w.until).map(({ attacker, defender, since, event }) => ({ attacker, defender, since, event })),
     chronicle: (min = 0.3) => h.events.filter((e) => e.importance >= min).map(view),
+
+    regions: () => allRegions,
+    regionPage(id, year) {
+      const r = regionsOf.regions[id]!;
+      const owner = this.territoryAt(year);
+      const counts = new Map<number, number>();
+      for (let c = 0; c < m.count; c++) {
+        if (regionsOf.regionOf[c] !== id || owner[c]! < 0) continue;
+        counts.set(owner[c]!, (counts.get(owner[c]!) ?? 0) + 1);
+      }
+      const holders = [...counts]
+        .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+        .map(([realm, k]) => ({ realm: realmInfo(realm), share: k / r.cells }));
+      const inside = this.settlementsAt(year)
+        .filter((s) => regionsOf.regionOf[s.cell] === id)
+        .sort((a, b) => b.population - a.population || a.id - b.id);
+      const key = h.events
+        .filter((e) => e.year <= year && e.place && regionsOf.regionOf[e.place.cell] === id && e.type !== 'trade.established')
+        .sort((a, b) => b.importance - a.importance || a.id - b.id)
+        .slice(0, 8)
+        .sort((a, b) => a.year - b.year || a.id - b.id)
+        .map(view);
+      let namedBy: RegionPage['namedBy'] = null;
+      if (r.namedBy >= 0) {
+        const realm = r.namedByRealm >= 0 ? realmInfo(r.namedByRealm) : null;
+        const ev = r.namedByRealm >= 0 ? realmFounding.get(r.namedByRealm) : undefined;
+        namedBy = {
+          people: RACES[cultures[r.namedBy]!.race].plural,
+          realm,
+          year: r.namedYear >= 0 ? r.namedYear : null,
+          event: ev !== undefined ? view(h.events[ev]!) : null,
+        };
+      }
+      return { region: regionInfo(id), namedBy, holders, settlements: inside, keyMoments: key };
+    },
+    routesAt(year) {
+      const out: RouteView[] = [];
+      for (const r of h.routes) {
+        if (r.year > year) continue;
+        const a = h.settlements[r.a]!;
+        const b = h.settlements[r.b]!;
+        if ((a.ruined !== null && a.ruined <= year) || (b.ruined !== null && b.ruined <= year)) continue;
+        out.push({ id: r.id, kind: r.kind, a: r.a, b: r.b, since: r.year, cells: r.cells, event: r.event });
+      }
+      return out;
+    },
+    battlefieldsAt(year, max = 14) {
+      return h.events
+        .filter((e) => e.type === 'battle' && e.year <= year && e.place)
+        .sort((a, b) => b.importance - a.importance || a.id - b.id)
+        .slice(0, max)
+        .map(view);
+    },
 
     summary() {
       let area = 0;

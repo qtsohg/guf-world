@@ -5,12 +5,14 @@ import { runHistory } from './history/sim';
 import type { Intervention } from './history/types';
 import { buildMesh } from './mesh/mesh';
 import { buildPeoples } from './peoples/peoples';
+import { nameRegions } from './regions/names';
+import { buildRegions } from './regions/regions';
 import { buildRivers } from './rivers/rivers';
 import { Rng } from './rng';
 import { GENERATOR_VERSION, normaliseSettings, type Settings } from './settings';
 import type { World } from './world';
 
-export type StageId = 'mesh' | 'elevation' | 'climate' | 'rivers' | 'biomes' | 'peoples' | 'history';
+export type StageId = 'mesh' | 'elevation' | 'climate' | 'rivers' | 'biomes' | 'regions' | 'peoples' | 'history' | 'names';
 
 export type ProgressFn = (stage: StageId, done: boolean) => void;
 
@@ -43,13 +45,16 @@ export function generateWorld(
   const climate = time('climate', () => buildClimate(mesh, elevation, settings));
   const rivers = time('rivers', () => buildRivers(mesh, elevation, climate));
   const biome = time('biomes', () => buildBiomes(mesh, elevation, climate));
+  const regions = time('regions', () => buildRegions({ mesh, elevation, biome }));
   const geo = { mesh, elevation, climate, rivers, biome };
   const peoples = time('peoples', () => buildPeoples(geo, story.fork('peoples')));
   const history = time('history', () =>
     runHistory({ ...geo, peoples }, settings.historyYears, story.fork('history'), interventions),
   );
 
-  return { generatorVersion: GENERATOR_VERSION, settings, ...geo, peoples, history, timings };
+  time('names', () => nameRegions({ mesh, peoples, history }, regions, story.fork('names')));
+
+  return { generatorVersion: GENERATOR_VERSION, settings, ...geo, regions, peoples, history, timings };
 }
 
 /** Every typed array a world holds, for posting from the worker without copying. */

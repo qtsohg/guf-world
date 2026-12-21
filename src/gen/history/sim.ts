@@ -5,6 +5,7 @@ import type { Rng } from '../rng';
 import type { World } from '../world';
 import { MinHeap } from '../util/heap';
 import { computeImportance } from './importance';
+import { RouteFinder } from './routes';
 import { baseCapacity, buildSiteMap, scoreSite, type SiteMap } from './sites';
 import { buildCostGraph, computeTerritory, type CostGraph } from './territory';
 import {
@@ -17,6 +18,7 @@ import {
   type Intervention,
   type PushFactor,
   type Realm,
+  type Route,
   type Settlement,
 } from './types';
 
@@ -33,6 +35,8 @@ const EXPANSION_RANGE = 420;
 const SPACING_HOPS = 2;
 /** Settlements this close (km) can trade over land or sea. */
 const TRADE_RANGE_KM = 330;
+/** Harbours can trade this far by ship. */
+const SEA_TRADE_RANGE_KM = 700;
 const MAX_TRADE_LINKS = 4;
 /** Towns of two realms this close (km) rub against each other. */
 const CONTACT_KM = 260;
@@ -56,6 +60,8 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
   const cultures = world.peoples.cultures;
   const sites: SiteMap = buildSiteMap(world);
   const graph: CostGraph = buildCostGraph(world);
+  const finder = new RouteFinder(world, graph);
+  const routes: Route[] = [];
 
   const events: HistEvent[] = [];
   const settlements: Settlement[] = [];
@@ -268,6 +274,27 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
     return s.id;
   }
 
+  /** The path the trade takes: overland if there is a fair road, else by sea between two harbours. */
+  function findRoute(a: number, b: number): { kind: Route['kind']; path: number[] } | null {
+    const ca = settlements[a]!.cell;
+    const cb = settlements[b]!.cell;
+    const km = dist(ca, cb);
+    let kind: Route['kind'] = 'land';
+    let path = finder.land(ca, cb, 2.5 * km + 60, false);
+    const landCost = path ? finder.lastCost : Infinity;
+    if (sites.factors.harbour[ca]! > 0 && sites.factors.harbour[cb]! > 0) {
+      // Two harbours ship by sea when sailing is much easier than the road.
+      const sea = finder.sea(ca, cb, Math.min(3 * km + 60, 0.6 * landCost));
+      if (sea) {
+        kind = 'sea';
+        path = sea;
+      }
+    }
+    if (!path) return null;
+    if (kind === 'land') finder.commit(path);
+    return { kind, path };
+  }
+
   function strength(r: number): number {
     const m = RACES[raceOfRealm(r)].temperament.martial;
     return aliveIn(r).reduce((sum, s) => sum + pop[s]!, 0) * 0.06 * m;
@@ -467,16 +494,21 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
         if (!alive[a] || links[a]!.length >= MAX_TRADE_LINKS) continue;
         for (let b = a + 1; b < settlements.length; b++) {
           if (!alive[b] || links[b]!.length >= MAX_TRADE_LINKS || links[a]!.includes(b)) continue;
-          if (dist(settlements[a]!.cell, settlements[b]!.cell) > TRADE_RANGE_KM) continue;
+          const km = dist(settlements[a]!.cell, settlements[b]!.cell);
+          const harbours = sites.factors.harbour[settlements[a]!.cell]! > 0 && sites.factors.harbour[settlements[b]!.cell]! > 0;
+          if (km > (harbours ? SEA_TRADE_RANGE_KM : TRADE_RANGE_KM)) continue;
           const ra = realmOf(a);
           const rb = realmOf(b);
           if (ra !== rb && wars.has(pairKey(ra, rb))) continue;
           const t = (RACES[cultures[settlements[a]!.culture]!.race].temperament.trade + RACES[cultures[settlements[b]!.culture]!.race].temperament.trade) / 2;
           if (!r.chance(0.3 * t)) continue;
+          const route = findRoute(a, b);
+          // Far-off harbours only trade if a ship can get there.
+          if (km > TRADE_RANGE_KM && route?.kind !== 'sea') continue;
           links[a]!.push(b);
           links[b]!.push(a);
           if (ra !== rb) relations.set(pairKey(ra, rb), Math.min(1, (relations.get(pairKey(ra, rb)) ?? 0) + 0.06));
-          record(
+          const ev = record(
             'trade.established',
             year,
             [
@@ -487,6 +519,7 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
             { a: settlements[a]!.name, b: settlements[b]!.name, pop: Math.round(pop[a]! + pop[b]!) },
             { cell: settlements[a]!.cell, settlement: a },
           );
+          if (route) routes.push({ id: routes.length, a, b, year, kind: route.kind, cells: Int32Array.from(route.path), event: ev });
         }
       }
     }
@@ -725,6 +758,7 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
     settlements,
     realms,
     territory: { years: territoryYears, owner: territoryOwner },
+    routes,
     interventions,
   };
 }

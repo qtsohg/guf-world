@@ -5,6 +5,8 @@ export interface UrlState {
   settings: Settings;
   year: number | null;
   town: number | null;
+  region: number | null;
+  style: 'atlas' | 'political' | 'debug';
 }
 
 export function stateFromHash(hash: string): UrlState {
@@ -21,6 +23,8 @@ export function stateFromHash(hash: string): UrlState {
     }),
     year: num('year'),
     town: num('town'),
+    region: num('region'),
+    style: p.get('style') === 'political' || p.get('style') === 'debug' ? (p.get('style') as 'political' | 'debug') : 'atlas',
   };
 }
 
@@ -30,5 +34,7 @@ export function hashFromState(s: UrlState): string {
   if (s.settings.cells !== DEFAULT_SETTINGS.cells) p.set('cells', String(s.settings.cells));
   if (s.year !== null) p.set('year', String(s.year));
   if (s.town !== null) p.set('town', String(s.town));
+  if (s.region !== null) p.set('region', String(s.region));
+  if (s.style !== 'atlas') p.set('style', s.style);
   return `#${p.toString()}`;
 }

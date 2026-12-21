@@ -23,6 +23,10 @@ export class MinHeap {
     this.keys[i] = key;
   }
 
+  clear(): void {
+    this.size = 0;
+  }
+
   /** Key of the smallest item, without removing it. */
   peekKey(): number {
     return this.keys[0]!;

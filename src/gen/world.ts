@@ -3,6 +3,7 @@ import type { Elevation } from './elevation/elevation';
 import type { History } from './history/types';
 import type { Mesh } from './mesh/mesh';
 import type { Peoples } from './peoples/peoples';
+import type { Regions } from './regions/regions';
 import type { Rivers } from './rivers/rivers';
 import type { Settings } from './settings';
 
@@ -22,6 +23,8 @@ export interface World {
   rivers: Rivers;
   /** Biome id per cell, see biomes.ts. */
   biome: Uint8Array;
+  /** Named forests, ranges, seas...: merged cells, named after history. */
+  regions: Regions;
   peoples: Peoples;
   history: History;
   /** How long each stage took, in ms. For the debug panel only; not part of the world's identity. */

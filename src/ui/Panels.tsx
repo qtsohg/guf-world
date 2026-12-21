@@ -1,4 +1,4 @@
-import type { EventView, SettlementPage, WorldApi } from '../gen/api';
+import type { EventView, RegionPage, SettlementPage, WorldApi } from '../gen/api';
 import { realmColour } from '../render/palette';
 
 const REASON_LABEL: Record<string, string> = {
@@ -95,7 +95,7 @@ export function YearPanel({ api, year, onYear, onTown, onFocus }: YearPanelProps
           </li>
         ))}
       </ul>
-      <p className="hint">Click a town on the map to read its history.</p>
+      <p className="hint">Click a town or a region on the map to read its history. Scroll or use + and − to zoom; drag to pan.</p>
     </div>
   );
 }
@@ -195,5 +195,107 @@ function Sparkline({ data }: { data: { year: number; population: number }[] }) {
         peak {max.toLocaleString('en-GB')}
       </text>
     </svg>
+  );
+}
+
+interface RegionPanelProps {
+  api: WorldApi;
+  page: RegionPage;
+  year: number;
+  onBack: () => void;
+  onYear: (y: number) => void;
+  onTown: (id: number) => void;
+  onFocus: (cell: number | null) => void;
+}
+
+const KIND_LABEL: Record<string, string> = {
+  sea: 'Sea',
+  lake: 'Lake',
+  mountains: 'Mountain range',
+  hills: 'Hills',
+  forest: 'Forest',
+  jungle: 'Jungle',
+  desert: 'Desert',
+  plains: 'Open country',
+  tundra: 'Tundra',
+  ice: 'Ice field',
+};
+
+/** A region's card: what it is, who named it, who holds it and what happened there. */
+export function RegionPanel({ api, page, year, onBack, onYear, onTown, onFocus }: RegionPanelProps) {
+  const r = page.region;
+  const water = r.kindName === 'sea' || r.kindName === 'lake';
+  const n = page.namedBy;
+  return (
+    <div className="panel">
+      <button className="back" onClick={onBack}>
+        ← Year {year}
+      </button>
+      <h2>{r.name ? r.name.replace(/^the /, 'The ') : `Unnamed ${r.kindName}`}</h2>
+      {r.meaning && <p className="meaning">“{r.meaning}”</p>}
+      <p className="muted">
+        {KIND_LABEL[r.kindName] ?? r.kindName}, about {Math.round(r.areaKm2 / 1000) * 1000 > 0 ? (Math.round(r.areaKm2 / 1000) * 1000).toLocaleString('en-GB') : r.areaKm2.toLocaleString('en-GB')} km²
+        {r.lengthKm > 0 && `, some ${Math.round(r.lengthKm / 10) * 10} km end to end`}.
+      </p>
+      {n && r.name && (
+        <p>
+          {n.realm && n.event ? (
+            <>
+              Named by the {n.people} of the <Realm api={api} id={n.realm.id} />, who held it from year{' '}
+              <button className="year-link" style={{ padding: 0 }} onClick={() => onYear(n.year ?? n.event!.year)}>
+                {n.year}
+              </button>
+              .
+            </>
+          ) : (
+            <>Named by the {n.people} who lived nearest.</>
+          )}
+        </p>
+      )}
+      {!water && (
+        <>
+          <h3>Held in {year}</h3>
+          {page.holders.length ? (
+            <ul className="plain">
+              {page.holders.map((h) => (
+                <li key={h.realm.id}>
+                  <Realm api={api} id={h.realm.id} /> <span className="muted">({Math.round(h.share * 100)}%)</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">No realm holds it.</p>
+          )}
+        </>
+      )}
+      {page.settlements.length > 0 && (
+        <>
+          <h3>Settlements</h3>
+          <ul className="plain">
+            {page.settlements.slice(0, 12).map((s) => (
+              <li key={s.id}>
+                <button className="link" style={{ marginLeft: 0 }} onClick={() => onTown(s.id)}>
+                  {s.name}
+                </button>{' '}
+                <span className="muted">
+                  {s.tier === 'ruin' ? 'ruin' : `${s.tier}, ${s.population.toLocaleString('en-GB')}`}
+                </span>
+              </li>
+            ))}
+            {page.settlements.length > 12 && <li className="muted">and {page.settlements.length - 12} more</li>}
+          </ul>
+        </>
+      )}
+      {(page.keyMoments.length > 0 || !water) && <h3>Key moments</h3>}
+      {page.keyMoments.length ? (
+        <ul className="events">
+          {page.keyMoments.map((e) => (
+            <EventRow key={e.id} e={e} onYear={onYear} onTown={onTown} onFocus={onFocus} />
+          ))}
+        </ul>
+      ) : (
+        !water && <p className="muted">Nothing recorded here yet.</p>
+      )}
+    </div>
   );
 }
