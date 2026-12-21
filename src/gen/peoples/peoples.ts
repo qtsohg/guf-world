@@ -55,13 +55,14 @@ export function buildPeoples(world: GeoWorld, rng: Rng, weights: Partial<Record<
   // More groups stand closer together, so a crowded world still fits them all.
   const spacing = Math.max(260, FOUNDER_SPACING * Math.sqrt(9 / Math.max(9, plan.length)));
 
-  for (const race of plan) {
+  const place = (race: RaceId, floor: number) => {
     // Best-scoring cell for the race, with a little jitter, far from other groups.
     let best = -1;
-    let bestScore = 0.15;
+    let bestScore = floor;
     for (let c = 0; c < mesh.count; c++) {
       const h = habitat(world, race, c);
-      if (h <= 0) continue;
+      if (h <= 0 && floor > 0) continue;
+      if (world.elevation.water[c]) continue;
       let ok = true;
       for (const f of founders) {
         if (Math.hypot(mesh.x[c]! - mesh.x[f.cell]!, mesh.y[c]! - mesh.y[f.cell]!) < spacing) {
@@ -77,10 +78,13 @@ export function buildPeoples(world: GeoWorld, rng: Rng, weights: Partial<Record<
         best = c;
       }
     }
-    if (best < 0) continue; // no room left for this group
+    if (best < 0) return; // no room left for this group
     const id = cultures.length;
     cultures.push({ id, race, language: makeLanguage(race, rng.fork('language', id)) });
     founders.push({ culture: id, cell: best });
-  }
+  };
+  for (const race of plan) place(race, 0.15);
+  // If none of the chosen peoples found a home on this land, humans make do wherever there is ground.
+  if (!cultures.length) place('human', -1);
   return { cultures, founders };
 }

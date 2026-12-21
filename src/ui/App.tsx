@@ -248,10 +248,11 @@ export function App() {
           <WorldSetup
             settings={settings}
             onClose={() => setSetup(false)}
-            onApply={(s) => {
-              setTownRaw(null);
+            onApply={(d) => {
+              closeAll();
               setSetup(false);
-              setSettings(s);
+              // Only the peoples change: the seed in the bar stays as it is now.
+              setSettings((s) => ({ ...s, races: d.races, fading: d.fading, historyYears: d.historyYears }));
             }}
           />
         )}

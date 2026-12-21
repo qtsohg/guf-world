@@ -517,7 +517,7 @@ export function runHistory(
       dispute = (gov === 'monarchy' ? 0.1 : 0.14) + (young ? 0.2 : 0) + (atWar ? 0.08 : 0) + Math.min(0.15, towns.length / 200);
     } else {
       heir = newFigure(realm, 'ruler', year, -1, r);
-      how = gov === 'council' ? 'council' : 'elected';
+      how = gov === 'council' ? 'council' : gov === 'warband' ? 'warband' : gov === 'elders' ? 'elders' : 'elected';
       dispute = 0.04 + Math.min(0.08, towns.length / 400);
     }
     if (figures[old]!.traits.includes('weak')) dispute += 0.1;
@@ -1758,7 +1758,9 @@ export function runHistory(
         const home = (0.8 + 0.7 * habitat(world, raceD, T.cell)) * (RACES[raceD].delver ? 1.5 : 1);
         const walls = (1 + 0.6 * sites.factors.defensible[T.cell]! + 0.2 * tierOf(pop[target]!)) * home;
         // A people down to its last towns fights for its life.
-        const lastStand = aliveIn(def).length <= 2 ? 1.6 : 1;
+        let left = 0;
+        for (let x = 0; x < realms.length && left <= 2; x++) if (realmAlive[x] && raceOfRealm(x) === raceD) left += aliveIn(x).length;
+        const lastStand = left <= 2 ? 1.6 : 1;
         const garrison = lastStand * (pop[target]! * 0.15 * RACES[raceD].temperament.martial + 0.25 * strength(def)) * walls * r.range(0.6, 1.4);
         const won = army > garrison;
         // The loser bleeds more; losses scale with the smaller force that actually met.

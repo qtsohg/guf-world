@@ -58,6 +58,13 @@ describe('peoples', () => {
     for (const r of api.realms()) expect(r.name).not.toMatch(/undefined/);
   });
 
+  it('still makes a world when every slider is down, or no chosen people can live on the land', () => {
+    const none = Object.fromEntries(RACE_IDS.map((r) => [r, 0]));
+    expect(generateWorld({ seed: 'pp-5', cells: 4000, historyYears: 30, races: none as never }).peoples.cultures.length).toBeGreaterThan(0);
+    const lizards = { ...none, lizardfolk: 1 };
+    expect(generateWorld({ seed: 'pp-5', cells: 4000, historyYears: 30, latitudeTop: 85, races: lizards as never }).peoples.cultures.length).toBeGreaterThan(0);
+  });
+
   it('lets the elder races fade', () => {
     const elder = (w: ReturnType<typeof generateWorld>) =>
       w.history.settlements.filter((s) => s.ruined === null && ['elf', 'dwarf', 'gnome'].includes(w.peoples.cultures[s.culture]!.race)).length;

@@ -93,7 +93,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 export function normaliseSettings(partial: Partial<Settings>): Settings {
   const s = { ...DEFAULT_SETTINGS, ...partial };
-  return {
+  const out: Settings = {
     ...s,
     seed: String(s.seed),
     historySeed: String(s.historySeed ?? ''),
@@ -110,4 +110,7 @@ export function normaliseSettings(partial: Partial<Settings>): Settings {
     ) as Record<RaceId, number>,
     fading: !!s.fading,
   };
+  // A world needs at least one people.
+  if (RACE_IDS.every((r) => out.races[r] === 0)) out.races = { ...DEFAULT_RACE_WEIGHTS };
+  return out;
 }

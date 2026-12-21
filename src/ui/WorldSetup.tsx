@@ -13,7 +13,9 @@ const WEIGHT_LABEL = (w: number) => (w === 0 ? 'none' : w < 1 ? 'few' : w === 1 
 export function WorldSetup({ settings, onApply, onClose }: { settings: Settings; onApply: (s: Settings) => void; onClose: () => void }) {
   const [draft, setDraft] = useState<Settings>(settings);
   const preset = presetOf(draft);
-  const changed = JSON.stringify(draft) !== JSON.stringify(settings);
+  const changed =
+    JSON.stringify(draft.races) !== JSON.stringify(settings.races) || draft.fading !== settings.fading || draft.historyYears !== settings.historyYears;
+  const empty = RACE_IDS.every((r) => draft.races[r] === 0);
   return (
     <div className="setup" role="dialog" aria-label="Peoples and history">
       <header>
@@ -70,10 +72,10 @@ export function WorldSetup({ settings, onApply, onClose }: { settings: Settings;
         </select>
       </label>
       <footer>
-        <button disabled={!changed} onClick={() => onApply(draft)}>
+        <button disabled={!changed || empty} onClick={() => onApply(draft)}>
           Make this world
         </button>
-        <span className="hint">Same land, new peoples and history.</span>
+        <span className="hint">{empty ? 'A world needs at least one people.' : 'Same land, new peoples and history.'}</span>
       </footer>
     </div>
   );

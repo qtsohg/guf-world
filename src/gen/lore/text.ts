@@ -36,6 +36,8 @@ const HOW_CROWNED: Record<string, string> = {
   clan: 'was raised to the throne by the ruling clan',
   elected: 'was chosen by the great houses',
   council: 'was elected First Speaker by the council',
+  warband: 'fought their way to the chief\'s seat',
+  elders: 'was raised to lead the elders',
   claimant: 'was proclaimed ruler by the rebels',
 };
 
