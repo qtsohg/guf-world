@@ -657,6 +657,10 @@ Tectonic plates and boundary types, hotspots and volcanoes, lakes and salt flats
 
 Realms with governments and rulers, figures on demand, diplomacy and grudges, succession and civil wars, heroes and villains, beasts and hoards, religions and schisms, artifacts, [disasters](#disasters) tied to geography and the scars they leave, roads, importance with hindsight, eras on the timeline. All seven default races, sliders and presets.
 
+M4 is planned as four parts: (1) realms and rulers, (2) disasters, hindsight importance and eras, (3) beasts, heroes, artifacts and faith, (4) the seven races, sliders and presets.
+
+**Built in M4 part 1 (Dec 2026):** every realm has a government (hereditary monarchy or council for humans, a clan kingdom for dwarves, an elective realm for elves) and a line of rulers, made on demand with a name, a byname from their strongest trait and a lifespan. Rulers die of age, in battle (warlike ones lead from the front) or by murder; the crown passes by the realm's law, and a disputed succession can become a civil war that splits off the far towns as a new realm. Traits steer war and razing. Wrongs (a town razed or taken) leave grudges that fade; wars now have named reasons with their cause events: revenge, taking a town back, a border town, famine, a succession, or a named ruler's ambition. Friends with a common foe swear alliances and join each other's defensive wars. A lost capital moves the seat. Crowded harbours send colonists by sea to empty coasts within 900 km, so islands no founder reached get settled. Big battles name the commander who won, who leads again in later battles. Realm and person pages in the app. Generator version 0.5.0.
+
 ### M5: The tavern (L)
 
 Naming languages with translations, event prose with variety, full city pages, inns with owners and rumours, ruins as dungeons with hooks, realm/figure/beast/artifact pages. Exports: PNG/SVG map, gazetteer (Markdown, PDF), world file, Obsidian vault. World library and re-roll history.

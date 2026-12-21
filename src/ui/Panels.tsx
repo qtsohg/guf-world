@@ -1,5 +1,12 @@
-import type { EventView, RegionPage, SettlementPage, WorldApi } from '../gen/api';
+import { createContext, useContext } from 'react';
+import type { EventView, FigurePage, RealmPage, RegionPage, SettlementPage, WorldApi } from '../gen/api';
 import { realmColour } from '../render/palette';
+
+/** Links to realm and figure pages, from anywhere in a panel. */
+export const Nav = createContext<{ onRealm: (id: number) => void; onFigure: (id: number) => void }>({
+  onRealm: () => {},
+  onFigure: () => {},
+});
 
 const REASON_LABEL: Record<string, string> = {
   water: 'fresh water',
@@ -16,12 +23,15 @@ interface EventRowProps {
   e: EventView;
   /** The town whose page this is, so its own events don't link to itself. */
   here?: number;
+  /** The person whose page this is, so their own events don't link to them. */
+  hereFigure?: number;
   onYear: (y: number) => void;
   onTown: (id: number) => void;
   onFocus: (cell: number | null) => void;
 }
 
-function EventRow({ e, here, onYear, onTown, onFocus }: EventRowProps) {
+function EventRow({ e, here, hereFigure, onYear, onTown, onFocus }: EventRowProps) {
+  const nav = useContext(Nav);
   return (
     <li
       className={`event imp-${e.importance >= 0.6 ? 'high' : e.importance >= 0.3 ? 'mid' : 'low'}`}
@@ -38,6 +48,11 @@ function EventRow({ e, here, onYear, onTown, onFocus }: EventRowProps) {
             open
           </button>
         )}
+        {e.figures.filter((f) => f !== hereFigure).slice(0, 1).map((f) => (
+          <button key={f} className="link" onClick={() => nav.onFigure(f)}>
+            who
+          </button>
+        ))}
       </span>
     </li>
   );
@@ -102,10 +117,190 @@ export function YearPanel({ api, year, onYear, onTown, onFocus }: YearPanelProps
 
 function Realm({ api, id }: { api: WorldApi; id: number }) {
   const r = api.realms()[id]!;
+  const nav = useContext(Nav);
   return (
-    <span className="realm" style={{ borderColor: realmColour(id) }}>
+    <button className="realm" style={{ borderColor: realmColour(id) }} onClick={() => nav.onRealm(id)}>
       {r.name}
-    </span>
+    </button>
+  );
+}
+
+function Person({ api, id }: { api: WorldApi; id: number }) {
+  const nav = useContext(Nav);
+  return (
+    <button className="person" onClick={() => nav.onFigure(id)}>
+      {api.figure(id).fullName}
+    </button>
+  );
+}
+
+const TRAIT_LABEL: Record<string, string> = {
+  warlike: 'warlike',
+  cautious: 'cautious',
+  ambitious: 'ambitious',
+  just: 'just',
+  cruel: 'cruel',
+  pious: 'pious',
+  clever: 'clever',
+  weak: 'weak-willed',
+};
+
+const DEATH_LABEL: Record<string, string> = { age: 'of old age', battle: 'in battle', murder: 'murdered', deposed: 'when the realm fell' };
+
+interface RealmPanelProps {
+  api: WorldApi;
+  page: RealmPage;
+  onBack: () => void;
+  onYear: (y: number) => void;
+  onTown: (id: number) => void;
+  onFocus: (cell: number | null) => void;
+}
+
+/** A realm's page: who rules, from where, with whom it fights and stands, and its story. */
+export function RealmPanel({ api, page, onBack, onYear, onTown, onFocus }: RealmPanelProps) {
+  const r = page.realm;
+  return (
+    <div className="panel">
+      <button className="back" onClick={onBack}>
+        ← Year {page.year}
+      </button>
+      <h2 style={{ borderBottom: `3px solid ${realmColour(r.id)}` }}>{r.name}</h2>
+      <p className="muted">
+        A realm of {r.people}, {r.government}. Founded {r.founded}
+        {r.fell !== null ? `, fell ${r.fell}` : ''}.
+      </p>
+      {page.parent && (
+        <p>
+          Broke away from the <Realm api={api} id={page.parent.realm.id} /> in a civil war in{' '}
+          <button className="year-link" style={{ padding: 0 }} onClick={() => onYear(page.parent!.event.year)}>
+            {page.parent.event.year}
+          </button>
+          .
+        </p>
+      )}
+      {!page.exists ? (
+        <p className="muted">{page.year < r.founded ? 'Not yet founded in this year.' : 'It no longer exists in this year.'}</p>
+      ) : (
+        <>
+          <h3>In {page.year}</h3>
+          <p>
+            {page.ruler ? (
+              <>
+                Ruled by <Person api={api} id={page.ruler.figure.id} /> since {page.ruler.since}
+              </>
+            ) : (
+              'Without a ruler'
+            )}
+            {page.capital && (
+              <>
+                {' '}
+                from{' '}
+                <button className="link" style={{ marginLeft: 0 }} onClick={() => onTown(page.capital!.settlement.id)}>
+                  {page.capital.settlement.name}
+                </button>
+              </>
+            )}
+            . {page.towns} towns and villages, about {Math.round(page.population / 1000) * 1000 > 0 ? (Math.round(page.population / 1000) * 1000).toLocaleString('en-GB') : page.population.toLocaleString('en-GB')} people.
+          </p>
+          {page.wars.length > 0 && (
+            <p>
+              At war with{' '}
+              {page.wars.map((w, i) => (
+                <span key={w.event.id}>
+                  {i > 0 && ', '}
+                  <Realm api={api} id={w.enemy.id} /> <span className="muted">(since {w.since})</span>
+                </span>
+              ))}
+              .
+            </p>
+          )}
+          {page.allies.length > 0 && (
+            <p>
+              Allied with{' '}
+              {page.allies.map((a, i) => (
+                <span key={a.event.id}>
+                  {i > 0 && ', '}
+                  <Realm api={api} id={a.realm.id} />
+                </span>
+              ))}
+              .
+            </p>
+          )}
+        </>
+      )}
+      {page.rulers.length > 0 && (
+        <>
+          <h3>Rulers</h3>
+          <ul className="plain">
+            {page.rulers.map((x) => (
+              <li key={x.event.id}>
+                <span className="muted">
+                  {x.from}–{x.to ?? ''}
+                </span>{' '}
+                <Person api={api} id={x.figure.id} />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {page.keyMoments.length > 0 && (
+        <>
+          <h3>Key moments</h3>
+          <ul className="events">
+            {page.keyMoments.map((e) => (
+              <EventRow key={e.id} e={e} onYear={onYear} onTown={onTown} onFocus={onFocus} />
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+interface FigurePanelProps {
+  api: WorldApi;
+  page: FigurePage;
+  year: number;
+  onBack: () => void;
+  onYear: (y: number) => void;
+  onTown: (id: number) => void;
+  onFocus: (cell: number | null) => void;
+}
+
+/** A person's page: who they were and everything they took part in. */
+export function FigurePanel({ api, page, year, onBack, onYear, onTown, onFocus }: FigurePanelProps) {
+  const f = page.figure;
+  return (
+    <div className="panel">
+      <button className="back" onClick={onBack}>
+        ← Year {year}
+      </button>
+      <h2>{f.fullName}</h2>
+      <p className="muted">
+        Of the {f.people} of the <Realm api={api} id={f.realm} />. Born {f.born < 0 ? `${-f.born} years before the founding` : `in ${f.born}`}
+        {f.died !== null ? `; died ${f.died}${DEATH_LABEL[f.deathCause] ? `, ${DEATH_LABEL[f.deathCause]}` : ''}` : ''}.
+      </p>
+      {f.traits.length > 0 && (
+        <div className="chips">
+          {f.traits.map((t) => (
+            <span key={t} className="chip">
+              {TRAIT_LABEL[t] ?? t}
+            </span>
+          ))}
+        </div>
+      )}
+      {page.parent && (
+        <p>
+          Child of <Person api={api} id={page.parent.id} />.
+        </p>
+      )}
+      <h3>Deeds</h3>
+      <ul className="events">
+        {page.deeds.map((e) => (
+          <EventRow key={e.id} e={e} hereFigure={f.id} onYear={onYear} onTown={onTown} onFocus={onFocus} />
+        ))}
+      </ul>
+    </div>
   );
 }
 

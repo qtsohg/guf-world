@@ -38,7 +38,8 @@ describe.each(worlds.map((w) => [w.settings.seed, w] as const))('world %s', (_se
   it("links every event's actors, places and causes to things that exist", () => {
     for (const e of h.events) {
       for (const a of e.actors) {
-        const table = a.ref.kind === 'settlement' ? h.settlements : a.ref.kind === 'realm' ? h.realms : world.peoples.cultures;
+        const table =
+          a.ref.kind === 'settlement' ? h.settlements : a.ref.kind === 'realm' ? h.realms : a.ref.kind === 'figure' ? h.figures : world.peoples.cultures;
         expect(table[a.ref.id], `${e.type} ${a.role}`).toBeDefined();
       }
       if (e.place) expect(e.place.cell).toBeLessThan(world.mesh.count);

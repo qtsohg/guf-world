@@ -1,4 +1,5 @@
 import { Biome } from '../biomes/biomes';
+import type { Government } from '../history/types';
 
 /**
  * Races are data, not code (DESIGN.md §4.8). M1 ships humans, dwarves and
@@ -24,6 +25,12 @@ export interface Race {
   realmName: (capital: string) => string;
   /** Default number of founding groups in a classic world. */
   groups: number;
+  /** Age of death from old age, years: [earliest, latest]. */
+  lifespan: [number, number];
+  /** Age at which they can rule in their own right. */
+  adult: number;
+  /** Governments their realms take, with weights. */
+  governments: [Government, number][];
 }
 
 /** The named reasons a site is good; stored on founding events. */
@@ -59,6 +66,12 @@ export const RACES: Record<RaceId, Race> = {
     temperament: { aggression: 0.6, expansion: 0.9, trade: 0.8, martial: 1 },
     realmName: (c) => `Kingdom of ${c}`,
     groups: 3,
+    lifespan: [45, 82],
+    adult: 16,
+    governments: [
+      ['monarchy', 3],
+      ['council', 1],
+    ],
   },
   dwarf: {
     id: 'dwarf',
@@ -82,6 +95,9 @@ export const RACES: Record<RaceId, Race> = {
     temperament: { aggression: 0.5, expansion: 0.5, trade: 0.9, martial: 1.3 },
     realmName: (c) => `Clanholds of ${c}`,
     groups: 3,
+    lifespan: [130, 260],
+    adult: 40,
+    governments: [['clan-kingdom', 1]],
   },
   elf: {
     id: 'elf',
@@ -103,6 +119,9 @@ export const RACES: Record<RaceId, Race> = {
     temperament: { aggression: 0.35, expansion: 0.4, trade: 0.5, martial: 1.2 },
     realmName: (c) => `Realm of ${c}`,
     groups: 2,
+    lifespan: [260, 520],
+    adult: 90,
+    governments: [['elective', 1]],
   },
 };
 

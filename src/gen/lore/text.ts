@@ -24,10 +24,31 @@ const HOMELAND: Record<RaceId, string> = {
 };
 
 const WAR_REASON: Record<string, (about: string) => string> = {
+  // Older worlds (before generator 0.5) still carry this reason.
   grudge: () => 'over an old grudge from the last war',
+  revenge: (about) => `to avenge the fall of ${about}`,
+  reclaim: (about) => `to take back ${about}`,
   border: (about) => (about ? `in a dispute over ${about} on the border` : 'in a border dispute'),
   famine: () => 'hungry for land after famine',
-  ambition: () => 'out of plain ambition',
+  succession: (about) => `to put down ${about}, who claimed the crown`,
+  ambition: (about) => (about ? `because ${about} hungered for land and glory` : 'out of plain ambition'),
+};
+
+const HOW_CROWNED: Record<string, string> = {
+  founder: 'led the founders and took the throne',
+  heir: 'inherited the throne',
+  regency: 'inherited the throne as a child, with a regent ruling in their name',
+  clan: 'was raised to the throne by the ruling clan',
+  elected: 'was chosen by the great houses',
+  council: 'was elected First Speaker by the council',
+  claimant: 'was proclaimed ruler by the rebels',
+};
+
+const DEATH: Record<string, string> = {
+  age: 'died of old age',
+  battle: 'fell in battle',
+  murder: 'was murdered',
+  deposed: 'lost the throne when the realm fell',
 };
 
 function pullText(factor: string, race: RaceId | '', ore = ''): string {
@@ -54,7 +75,9 @@ export function describeEvent(e: HistEvent): string {
       const who =
         s('push') === 'arrival'
           ? `the first ${race ? RACES[race].plural : 'settlers'} to come to these lands`
-          : s('push') === 'famine'
+          : s('push') === 'colony'
+            ? `colonists who sailed ${n('seaKm')} km from ${s('origin')}`
+            : s('push') === 'famine'
             ? `settlers from ${s('origin')} fleeing famine`
             : s('push') === 'refugees'
               ? `survivors of ${s('fled')}, which had been razed`
@@ -73,7 +96,10 @@ export function describeEvent(e: HistEvent): string {
       return `The ${s('attacker')} declared war on the ${s('defender')}, ${(WAR_REASON[s('reason')] ?? WAR_REASON.ambition!)(s('about'))}.`;
     case 'battle': {
       const won = s('victor') === 'attacker';
-      return `At the ${s('name')} the ${s('attacker')} ${won ? 'defeated' : 'were thrown back by'} the ${s('defender')} (${n('attackerLosses')} and ${n('defenderLosses')} fell).`;
+      const led = s('general') ? `, led by ${s('general')}` : '';
+      return won
+        ? `At the ${s('name')} the ${s('attacker')}${led}${led ? ',' : ''} defeated the ${s('defender')} (${n('attackerLosses')} and ${n('defenderLosses')} fell).`
+        : `At the ${s('name')} the ${s('attacker')} were thrown back by the ${s('defender')}${led} (${n('attackerLosses')} and ${n('defenderLosses')} fell).`;
     }
     case 'settlement.conquered':
       return `The ${s('attacker')} took ${s('name')} from the ${s('defender')}.`;
@@ -85,5 +111,21 @@ export function describeEvent(e: HistEvent): string {
         : `After ${n('years')} years of war, the ${s('attacker')} and the ${s('defender')} made peace with nothing gained.`;
     case 'realm.fell':
       return `The ${s('realm')} fell; none of its towns remained in its hands.`;
+    case 'ruler.crowned':
+      return `${s('ruler')} ${HOW_CROWNED[s('how')] ?? 'took the throne'} of the ${s('realm')}${s('predecessor') && s('how') !== 'founder' ? `, after ${s('predecessor')}` : ''}.`;
+    case 'ruler.died':
+      return `${s('ruler')} of the ${s('realm')} ${DEATH[s('cause')] ?? 'died'}, aged ${n('age')}, after ${n('reigned')} years on the throne.`;
+    case 'succession.disputed':
+      return `${s('claimant')} disputed ${s('heir')}'s right to rule the ${s('realm')}.`;
+    case 'civil.war':
+      return `Civil war split the ${s('realm')}: ${s('claimant')} took ${n('towns')} towns and ruled them from ${s('seat')} as the ${s('rebel')}.`;
+    case 'alliance.formed':
+      return `${s('rulerA')} of the ${s('a')} and ${s('rulerB')} of the ${s('b')} swore an alliance against the ${s('foe')}.`;
+    case 'alliance.ended':
+      return `The alliance between the ${s('a')} and the ${s('b')} came to an end.`;
+    case 'war.joined':
+      return `Honouring their alliance, the ${s('ally')} joined the war against the ${s('attacker')}.`;
+    case 'capital.moved':
+      return `With ${s('from')} lost, the ${s('realm')} moved its seat to ${s('to')}.`;
   }
 }

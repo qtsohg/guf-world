@@ -13,9 +13,48 @@ export type EventType =
   | 'settlement.conquered'
   | 'settlement.razed'
   | 'peace'
-  | 'realm.fell';
+  | 'realm.fell'
+  // M4 part 1: rulers, succession, diplomacy.
+  | 'ruler.crowned'
+  | 'ruler.died'
+  | 'succession.disputed'
+  | 'civil.war'
+  | 'alliance.formed'
+  | 'alliance.ended'
+  | 'war.joined'
+  | 'capital.moved';
 
-export type EntityKind = 'settlement' | 'realm' | 'culture';
+export type EntityKind = 'settlement' | 'realm' | 'culture' | 'figure';
+
+/** How a realm is ruled, and so how its rulers follow one another (DESIGN.md §4.9 Politics). */
+export type Government = 'monarchy' | 'clan-kingdom' | 'elective' | 'council';
+
+export type Trait = 'warlike' | 'cautious' | 'ambitious' | 'just' | 'cruel' | 'pious' | 'clever' | 'weak';
+
+/**
+ * A person, made only when an event needs one (DESIGN.md "Figures are
+ * generated on demand"): a ruler, a claimant, a general who won a battle.
+ */
+export interface Figure {
+  id: number;
+  name: string;
+  sex: 'f' | 'm';
+  /** "the Bold", from a trait; empty when they have none worth a byname. */
+  epithet: string;
+  culture: number;
+  realm: number;
+  role: 'ruler' | 'claimant' | 'general';
+  born: number;
+  /** Year they die of old age unless something gets them first. Not shown; drawn once at birth. */
+  fated: number;
+  died: number | null;
+  deathCause: '' | 'age' | 'battle' | 'murder' | 'deposed';
+  traits: Trait[];
+  /** Parent figure, or -1. */
+  parent: number;
+  /** The event that brought them into the story. */
+  event: number;
+}
 
 export interface EntityRef {
   kind: EntityKind;
@@ -67,11 +106,18 @@ export interface Realm {
   id: number;
   name: string;
   culture: number;
-  /** Capital at founding (capital changes are not tracked in M1). */
+  /** Capital at founding; see `capitals` for later moves. */
   capital: number;
+  /** Seat of the realm over time; first entry is the founding capital. */
+  capitals: { year: number; settlement: number; event: number }[];
   founded: number;
   fell: number | null;
   foundingEvent: number;
+  government: Government;
+  /** Rulers in order, each with the event that crowned them. */
+  rulers: { figure: number; from: number; event: number }[];
+  /** The realm it broke away from in a civil war, or -1. */
+  parent: number;
 }
 
 /** Story edits are data passed into the sim, never patches to its output (DESIGN.md §12). */
@@ -103,6 +149,7 @@ export interface History {
   events: HistEvent[];
   settlements: Settlement[];
   realms: Realm[];
+  figures: Figure[];
   /** Realm owning each cell (-1 for none), sampled every TERRITORY_STEP years, plus the last year. */
   territory: { years: number[]; owner: Int16Array[] };
   routes: Route[];

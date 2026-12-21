@@ -13,6 +13,14 @@ const WEIGHT: Record<EventType, number> = {
   'settlement.razed': 0.8,
   peace: 0.4,
   'realm.fell': 1,
+  'ruler.crowned': 0.35,
+  'ruler.died': 0.4,
+  'succession.disputed': 0.5,
+  'civil.war': 0.9,
+  'alliance.formed': 0.4,
+  'alliance.ended': 0.3,
+  'war.joined': 0.45,
+  'capital.moved': 0.5,
 };
 
 /**

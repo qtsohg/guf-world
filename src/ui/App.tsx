@@ -4,7 +4,7 @@ import { CELL_OPTIONS, type Settings } from '../gen/settings';
 import { generator } from '../worker/client';
 import { DEBUG_LAYERS, type DebugLayer } from '../render/debug';
 import { MapView, type MapStyle } from './MapView';
-import { RegionPanel, TownPanel, YearPanel } from './Panels';
+import { FigurePanel, Nav, RealmPanel, RegionPanel, TownPanel, YearPanel } from './Panels';
 import { Timeline } from './Timeline';
 import { hashFromState, stateFromHash } from './url';
 
@@ -26,19 +26,48 @@ export function App() {
   const [year, setYear] = useState<number>(initial.year ?? -1);
   const [town, setTownRaw] = useState<number | null>(initial.town);
   const [region, setRegionRaw] = useState<number | null>(initial.region);
+  const [realm, setRealmRaw] = useState<number | null>(initial.realm);
+  const [figure, setFigureRaw] = useState<number | null>(initial.figure);
   const [style, setStyle] = useState<MapStyle>(initial.style);
   const [debugLayer, setDebugLayer] = useState<DebugLayer>(
     DEBUG_LAYERS.includes(initial.layer as DebugLayer) ? (initial.layer as DebugLayer) : 'elevation',
   );
-  // One page at a time: opening a town closes a region and the other way round.
-  const setTown = useCallback((t: number | null | ((t: number | null) => number | null)) => {
-    setTownRaw(t);
-    if (typeof t === 'number') setRegionRaw(null);
+  // One page at a time: opening a town, region, realm or person closes the others.
+  const closeAll = useCallback(() => {
+    setTownRaw(null);
+    setRegionRaw(null);
+    setRealmRaw(null);
+    setFigureRaw(null);
   }, []);
-  const setRegion = useCallback((r: number | null) => {
-    setRegionRaw(r);
-    if (r !== null) setTownRaw(null);
-  }, []);
+  const setTown = useCallback(
+    (t: number | null) => {
+      closeAll();
+      setTownRaw(t);
+    },
+    [closeAll],
+  );
+  const setRegion = useCallback(
+    (r: number | null) => {
+      closeAll();
+      setRegionRaw(r);
+    },
+    [closeAll],
+  );
+  const setRealm = useCallback(
+    (r: number | null) => {
+      closeAll();
+      setRealmRaw(r);
+    },
+    [closeAll],
+  );
+  const setFigure = useCallback(
+    (f: number | null) => {
+      closeAll();
+      setFigureRaw(f);
+    },
+    [closeAll],
+  );
+  const nav = useMemo(() => ({ onRealm: (id: number) => setRealm(id), onFigure: (id: number) => setFigure(id) }), [setRealm, setFigure]);
   const [focusCell, setFocusCell] = useState<number | null>(null);
   const [hover, setHover] = useState<{ cell: number | null; town: SettlementState | null; region: number | null }>({
     cell: null,
@@ -62,6 +91,8 @@ export function App() {
         setYear((y) => (y < 0 || y >= a.years ? a.years - 1 : y));
         setTownRaw((t) => (t !== null && t < a.summary().settlements ? t : null));
         setRegionRaw((r) => (r !== null && r < a.regions().length ? r : null));
+        setRealmRaw((r) => (r !== null && r < a.realms().length ? r : null));
+        setFigureRaw((f) => (f !== null && f < a.summary().figures ? f : null));
       })
       .finally(() => {
         if (id === request.current) setBusy(false);
@@ -71,9 +102,9 @@ export function App() {
   // Keep the URL shareable.
   useEffect(() => {
     if (!api) return;
-    const hash = hashFromState({ settings, year, town, region, style, layer: debugLayer });
+    const hash = hashFromState({ settings, year, town, region, realm, figure, style, layer: debugLayer });
     if (location.hash !== hash) history.replaceState(null, '', hash);
-  }, [api, settings, year, town, region, style, debugLayer]);
+  }, [api, settings, year, town, region, realm, figure, style, debugLayer]);
 
   // Follow share links and hand-edited hashes.
   useEffect(() => {
@@ -86,6 +117,8 @@ export function App() {
       setYear(next.year ?? -1);
       setTownRaw(next.town);
       setRegionRaw(next.region);
+      setRealmRaw(next.realm);
+      setFigureRaw(next.figure);
       setStyle(next.style);
       if (DEBUG_LAYERS.includes(next.layer as DebugLayer)) setDebugLayer(next.layer as DebugLayer);
     };
@@ -96,11 +129,10 @@ export function App() {
   const applySeed = useCallback((seed: string) => {
     const trimmed = seed.trim() || '42';
     setSeedDraft(trimmed);
-    setTownRaw(null);
-    setRegionRaw(null);
+    closeAll();
     setYear(-1);
     setSettings((s) => ({ ...s, seed: trimmed, historySeed: '' }));
-  }, []);
+  }, [closeAll]);
 
   const step = useCallback(() => setYear((y) => (api ? Math.min(api.years - 1, y + 1) : y)), [api]);
 
@@ -110,20 +142,19 @@ export function App() {
       if (!api || (e.target as HTMLElement).tagName === 'INPUT') return;
       if (e.key === 'ArrowRight') setYear((y) => Math.min(api.years - 1, y + (e.shiftKey ? 10 : 1)));
       if (e.key === 'ArrowLeft') setYear((y) => Math.max(0, y - (e.shiftKey ? 10 : 1)));
-      if (e.key === 'Escape') {
-        setTownRaw(null);
-        setRegionRaw(null);
-      }
+      if (e.key === 'Escape') closeAll();
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [api]);
+  }, [api, closeAll]);
 
   const shownYear = api ? Math.max(0, Math.min(api.years - 1, year)) : 0;
   // Ids can come from a hand-edited link or a previous world: only open pages that exist.
   const validId = (id: number | null, count: number): id is number => id !== null && Number.isInteger(id) && id >= 0 && id < count;
   const page = api && validId(town, api.summary().settlements) ? api.settlementPage(town, shownYear) : null;
   const regionPage = api && !page && validId(region, api.regions().length) ? api.regionPage(region, shownYear) : null;
+  const realmPage = api && validId(realm, api.realms().length) ? api.realmPage(realm, shownYear) : null;
+  const figurePage = api && validId(figure, api.summary().figures) ? api.figurePage(figure) : null;
 
   return (
     <div className="app">
@@ -205,8 +236,21 @@ export function App() {
           )}
         </section>
         <aside className="side">
+          <Nav.Provider value={nav}>
           {api &&
-            (page ? (
+            (realmPage ? (
+              <RealmPanel api={api} page={realmPage} onBack={() => setRealm(null)} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
+            ) : figurePage ? (
+              <FigurePanel
+                api={api}
+                page={figurePage}
+                year={shownYear}
+                onBack={() => setFigure(null)}
+                onYear={setYear}
+                onTown={setTown}
+                onFocus={setFocusCell}
+              />
+            ) : page ? (
               <TownPanel
                 api={api}
                 page={page}
@@ -228,6 +272,7 @@ export function App() {
             ) : (
               <YearPanel api={api} year={shownYear} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
             ))}
+          </Nav.Provider>
         </aside>
       </main>
 
