@@ -117,8 +117,10 @@ export function App() {
   }, [api]);
 
   const shownYear = api ? Math.max(0, Math.min(api.years - 1, year)) : 0;
-  const page = api && town !== null ? api.settlementPage(town, shownYear) : null;
-  const regionPage = api && region !== null && !page ? api.regionPage(region, shownYear) : null;
+  // Ids can come from a hand-edited link or a previous world: only open pages that exist.
+  const validId = (id: number | null, count: number): id is number => id !== null && Number.isInteger(id) && id >= 0 && id < count;
+  const page = api && validId(town, api.summary().settlements) ? api.settlementPage(town, shownYear) : null;
+  const regionPage = api && !page && validId(region, api.regions().length) ? api.regionPage(region, shownYear) : null;
 
   return (
     <div className="app">

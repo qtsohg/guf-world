@@ -149,7 +149,9 @@ export function MapView(props: Props) {
     const v = view.current;
     if (!v) return;
     const [wx, wy] = toWorld(v, px, py);
-    const scale = v.scale * factor;
+    const f = fit.current!;
+    // Clamp first, so the point under the pointer stays put at the zoom limits.
+    const scale = Math.max(f.scale, Math.min(f.scale * MAX_ZOOM, v.scale * factor));
     view.current = clampView({ scale, offsetX: px - wx * scale, offsetY: py - wy * scale });
     setTick((t) => t + 1);
   };
