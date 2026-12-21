@@ -424,7 +424,9 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
     const culture = realms[realm]!.culture;
     const race = cultures[culture]!.race;
     const adult = RACES[race].adult;
-    const age = young ? r.int(Math.round(adult * 0.3), adult - 1) : adult + r.int(0, Math.round(adult * 0.8));
+    let age = young ? r.int(Math.round(adult * 0.3), adult - 1) : adult + r.int(0, Math.round(adult * 0.8));
+    // A child is born after the parent came of age.
+    if (parent >= 0) age = Math.min(age, year - (figures[parent]!.born + adult));
     const f = makeFigure(
       figures.length,
       { race, lang: cultures[culture]!.language, culture, realm, role, born: year - age, parent, event: -1 },
@@ -491,8 +493,12 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
     let how: string;
     let dispute: number;
     if (hereditary(gov)) {
-      const young = r.chance(0.25);
-      heir = newFigure(realm, 'ruler', year, old, r, young);
+      // The old ruler's child if they were old enough to have one, else the nearest kin.
+      const adult = RACES[cultures[realms[realm]!.culture]!.race].adult;
+      const room = year - (figures[old]!.born + adult);
+      const parent = room >= 1 ? old : -1;
+      heir = newFigure(realm, 'ruler', year, parent, r, r.chance(0.25));
+      const young = year - heir.born < adult;
       how = young ? 'regency' : gov === 'clan-kingdom' ? 'clan' : 'heir';
       dispute = (gov === 'monarchy' ? 0.1 : 0.14) + (young ? 0.2 : 0) + (atWar ? 0.08 : 0) + Math.min(0.15, towns.length / 200);
     } else {
@@ -1027,6 +1033,7 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
             const [x, y] = akey.split(',').map(Number) as [number, number];
             const ally = x === def ? y : y === def ? x : -1;
             if (ally < 0 || !realmAlive[ally] || ally === att || wars.has(pairKey(ally, att)) || alliances.has(pairKey(ally, att))) continue;
+            if (!allowed('war.declared', year, [att, ally])) continue;
             if (!r.chance(0.7)) continue;
             const joined = record(
               'war.joined',
@@ -1194,6 +1201,21 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
         if (year >= f.fated) rulerDies(realm, year, 'age', [], r);
         else if (year > 0 && r.chance(f.traits.includes('cruel') ? 0.006 : 0.002)) rulerDies(realm, year, 'murder', [], r);
       }
+    }
+
+    // Everyone else grows old and dies too, without a crown to pass on.
+    for (const f of figures) {
+      if (f.died !== null || year < f.fated) continue;
+      if (f.realm >= 0 && realmAlive[f.realm] && ruler[f.realm] === f.id) continue;
+      f.died = year;
+      f.deathCause = 'age';
+      record('figure.died', year, [{ role: 'figure', ref: { kind: 'figure', id: f.id } }], [f.event].filter((e) => e >= 0), {
+        figure: f.role === 'ruler' ? rulerName(f.id) : f.name,
+        role: f.role,
+        realm: realms[f.realm]?.name ?? '',
+        cause: 'age',
+        age: year - f.born,
+      });
     }
 
     // Map snapshot after the year's conquests and razings, so the map agrees with the year's events.

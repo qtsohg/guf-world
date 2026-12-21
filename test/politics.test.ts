@@ -33,6 +33,20 @@ describe.each(worlds.map((w) => [w.settings.seed, w] as const))('world %s', (_se
     }
   });
 
+  it('never gives a child born before their parent came of age', () => {
+    for (const f of h.figures) {
+      if (f.parent < 0) continue;
+      const p = h.figures[f.parent]!;
+      expect(f.born).toBeGreaterThan(p.born);
+      expect(p.died === null || f.born <= p.died).toBe(true);
+    }
+  });
+
+  it('lets nobody outlive their fated year, crowned or not', () => {
+    for (const f of h.figures) if (f.fated < h.years) expect(f.died).not.toBeNull();
+    for (const e of h.events.filter((x) => x.type === 'figure.died')) expect(describeEvent(e)).toMatch(/aged \d+/);
+  });
+
   it('brings every figure in through an event that involves them', () => {
     for (const f of h.figures) {
       expect(f.event).toBeGreaterThanOrEqual(0);
@@ -84,4 +98,19 @@ describe.each(worlds.map((w) => [w.settings.seed, w] as const))('world %s', (_se
 
 it('settles land across the sea somewhere in the test worlds', () => {
   expect(worlds.some((w) => w.history.settlements.some((s) => s.push === 'colony'))).toBe(true);
+});
+
+describe('war interventions', () => {
+  it('a realm forbidden from war is not drawn in by its allies either', () => {
+    const settings = { seed: 'pol-1', cells: 4000, historyYears: 250 };
+    const plain = generateWorld(settings).history;
+    const join = plain.events.find((e) => e.type === 'war.joined');
+    expect(join).toBeDefined();
+    const ally = join!.actors.find((a) => a.role === 'ally')!.ref.id;
+    const edited = generateWorld(settings, [{ kind: 'forbid', eventType: 'war.declared', from: 0, to: 9999, realm: ally }]).history;
+    for (const e of edited.events) {
+      if (e.type !== 'war.declared' && e.type !== 'war.joined') continue;
+      expect(e.actors.some((a) => a.ref.kind === 'realm' && a.ref.id === ally)).toBe(false);
+    }
+  });
 });

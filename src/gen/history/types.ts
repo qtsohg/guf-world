@@ -17,6 +17,7 @@ export type EventType =
   // M4 part 1: rulers, succession, diplomacy.
   | 'ruler.crowned'
   | 'ruler.died'
+  | 'figure.died'
   | 'succession.disputed'
   | 'civil.war'
   | 'alliance.formed'

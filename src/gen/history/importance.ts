@@ -15,6 +15,7 @@ const WEIGHT: Record<EventType, number> = {
   'realm.fell': 1,
   'ruler.crowned': 0.35,
   'ruler.died': 0.4,
+  'figure.died': 0.15,
   'succession.disputed': 0.5,
   'civil.war': 0.9,
   'alliance.formed': 0.4,

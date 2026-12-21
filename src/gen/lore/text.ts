@@ -115,6 +115,8 @@ export function describeEvent(e: HistEvent): string {
       return `${s('ruler')} ${HOW_CROWNED[s('how')] ?? 'took the throne'} of the ${s('realm')}${s('predecessor') && s('how') !== 'founder' ? `, after ${s('predecessor')}` : ''}.`;
     case 'ruler.died':
       return `${s('ruler')} of the ${s('realm')} ${DEATH[s('cause')] ?? 'died'}, aged ${n('age')}, after ${n('reigned')} years on the throne.`;
+    case 'figure.died':
+      return `${s('figure')}${s('role') === 'general' ? `, who led the armies of the ${s('realm')},` : s('role') === 'claimant' ? `, who once claimed the crown of the ${s('realm')},` : s('realm') ? ` of the ${s('realm')}` : ''} ${DEATH[s('cause')] ?? 'died'}, aged ${n('age')}.`;
     case 'succession.disputed':
       return `${s('claimant')} disputed ${s('heir')}'s right to rule the ${s('realm')}.`;
     case 'civil.war':
