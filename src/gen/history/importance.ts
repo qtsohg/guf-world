@@ -22,10 +22,21 @@ const WEIGHT: Record<EventType, number> = {
   'alliance.ended': 0.3,
   'war.joined': 0.45,
   'capital.moved': 0.5,
+  eruption: 1.1,
+  earthquake: 0.7,
+  tsunami: 0.9,
+  flood: 0.45,
+  plague: 1,
+  wildfire: 0.35,
+  winter: 0.5,
+  'star.fell': 0.9,
+  'settlement.destroyed': 0.7,
 };
 
+const DISASTERS = new Set<EventType>(['eruption', 'earthquake', 'tsunami', 'flood', 'plague', 'wildfire', 'winter', 'star.fell']);
+
 /**
- * importance = type weight × scale × novelty + 0.3 × importance of what it caused,
+ * importance = type weight × scale × fame × novelty + 0.3 × importance of what it caused,
  * then normalised per century so quiet centuries still have highlights
  * (DESIGN.md "What counts as a key event"). Only the three biggest
  * consequences count, so a drought that caused twenty small famines does not
@@ -35,12 +46,20 @@ const WEIGHT: Record<EventType, number> = {
 export function computeImportance(events: HistEvent[]): void {
   const seen = new Set<EventType>();
   const base = new Float64Array(events.length);
+  // Fame: people who turn up in many events make their events count for more.
+  const deeds = new Map<number, number>();
+  for (const e of events) for (const a of e.actors) if (a.ref.kind === 'figure') deeds.set(a.ref.id, (deeds.get(a.ref.id) ?? 0) + 1);
   for (const e of events) {
     const pop = Number(e.facts.pop ?? 0);
     const scale = 1 + 0.25 * Math.log10(1 + pop / 500);
     const novelty = seen.has(e.type) ? 1 : 1.5;
     seen.add(e.type);
-    base[e.id] = WEIGHT[e.type] * scale * novelty;
+    let most = 0;
+    for (const a of e.actors) if (a.ref.kind === 'figure') most = Math.max(most, deeds.get(a.ref.id) ?? 0);
+    const fame = 1 + 0.1 * Math.min(3, Math.log2(1 + most / 3));
+    // A disaster counts by how many towns it struck: a quake that rattled one village is a footnote.
+    const severity = DISASTERS.has(e.type) ? Math.min(1.3, 0.2 + 0.12 * Number(e.facts.towns ?? 0)) : 1;
+    base[e.id] = WEIGHT[e.type] * scale * fame * severity * novelty;
   }
   const total = new Float64Array(events.length);
   const consequences: number[][] = events.map(() => []);

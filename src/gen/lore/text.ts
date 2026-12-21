@@ -31,6 +31,7 @@ const WAR_REASON: Record<string, (about: string) => string> = {
   border: (about) => (about ? `in a dispute over ${about} on the border` : 'in a border dispute'),
   famine: () => 'hungry for land after famine',
   succession: (about) => `to put down ${about}, who claimed the crown`,
+  weakness: (about) => `seeing its walls at ${about} thrown down by the earthquake`,
   ambition: (about) => (about ? `because ${about} hungered for land and glory` : 'out of plain ambition'),
 };
 
@@ -49,7 +50,19 @@ const DEATH: Record<string, string> = {
   battle: 'fell in battle',
   murder: 'was murdered',
   deposed: 'lost the throne when the realm fell',
+  plague: 'died of the plague',
+  disaster: 'perished in the disaster',
 };
+
+const DESTROYED: Record<string, string> = {
+  buried: 'was buried under ash and fire by',
+  drowned: 'was swept into the sea by',
+  burned: 'burned to the ground in',
+  struck: 'was blotted out by',
+  shaken: 'was shaken to rubble by',
+};
+
+const up = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 function pullText(factor: string, race: RaceId | '', ore = ''): string {
   if (factor === 'homeland' && race) return HOMELAND[race];
@@ -127,6 +140,32 @@ export function describeEvent(e: HistEvent): string {
       return `The alliance between the ${s('a')} and the ${s('b')} came to an end.`;
     case 'war.joined':
       return `Honouring their alliance, the ${s('ally')} joined the war against the ${s('attacker')}.`;
+    case 'eruption': {
+      const towns = Number(f.towns);
+      const buried = Number(f.buried);
+      const hit = towns
+        ? `${buried ? `, burying ${n('buried')} ${buried === 1 ? 'town' : 'towns'}` : ''}; ash fell on ${n('towns')} ${towns === 1 ? 'town' : 'towns'} and the harvests failed`
+        : ' over empty land';
+      return `${s('mountain')} woke in fire${hit}. It is remembered as ${s('name')}.`;
+    }
+    case 'earthquake':
+      return `The earth shook under ${n('towns')} ${Number(f.towns) === 1 ? 'town' : 'towns'}; walls fell and ${n('deaths')} died. It is remembered as ${s('name')}.`;
+    case 'tsunami':
+      return `A great wave rose from the deep and struck ${n('towns')} ${Number(f.towns) === 1 ? 'port' : 'ports'}; ${n('deaths')} drowned. It is remembered as ${s('name')}.`;
+    case 'flood':
+      return `The river burst its banks and drowned the fields of ${n('towns')} ${Number(f.towns) === 1 ? 'town' : 'towns'}. It is remembered as ${s('name')}.`;
+    case 'plague':
+      return `${up(s('name'))} broke out in ${s('origin')} and spread along the trade roads to ${n('towns')} ${Number(f.towns) === 1 ? 'town' : 'towns'}; ${n('deaths')} died.`;
+    case 'wildfire':
+      return `Fire swept the dry woods near ${s('near')}. It is remembered as ${s('name')}.`;
+    case 'winter':
+      return `A winter so hard that snow lay into summer left ${n('towns')} towns hungry. It is remembered as ${s('name')}.`;
+    case 'star.fell':
+      return s('near')
+        ? `A star fell from the sky ${Number(f.km) < 30 ? `upon ${s('near')}` : `${n('km')} km from ${s('near')}`}, leaving a crater; smiths still seek its star-metal.`
+        : 'A star fell from the sky, leaving a crater; smiths still seek its star-metal.';
+    case 'settlement.destroyed':
+      return `${s('name')} ${DESTROYED[s('how')] ?? 'was destroyed by'} ${s('disaster')}; it is a ruin to this day.`;
     case 'capital.moved':
       return `With ${s('from')} lost, the ${s('realm')} moved its seat to ${s('to')}.`;
   }

@@ -67,8 +67,9 @@ describe.each(worlds.map((w) => [w.settings.seed, w] as const))('world %s', (_se
     for (const r of h.realms) {
       for (const c of r.capitals.slice(1)) {
         const s = h.settlements[c.settlement]!;
-        const owner = s.owners.filter((o) => o.year <= c.year).pop()!;
-        expect(owner.realm).toBe(r.id);
+        // Held at that moment; it may change hands again later the same year.
+        const held = s.owners.some((o, i) => o.realm === r.id && o.year <= c.year && (s.owners[i + 1]?.year ?? Infinity) >= c.year);
+        expect(held).toBe(true);
       }
     }
   });

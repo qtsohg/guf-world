@@ -23,7 +23,17 @@ export type EventType =
   | 'alliance.formed'
   | 'alliance.ended'
   | 'war.joined'
-  | 'capital.moved';
+  | 'capital.moved'
+  // M4 part 2: disasters and what they leave.
+  | 'eruption'
+  | 'earthquake'
+  | 'tsunami'
+  | 'flood'
+  | 'plague'
+  | 'wildfire'
+  | 'winter'
+  | 'star.fell'
+  | 'settlement.destroyed';
 
 export type EntityKind = 'settlement' | 'realm' | 'culture' | 'figure';
 
@@ -49,7 +59,7 @@ export interface Figure {
   /** Year they die of old age unless something gets them first. Not shown; drawn once at birth. */
   fated: number;
   died: number | null;
-  deathCause: '' | 'age' | 'battle' | 'murder' | 'deposed';
+  deathCause: '' | 'age' | 'battle' | 'murder' | 'deposed' | 'plague' | 'disaster';
   traits: Trait[];
   /** Parent figure, or -1. */
   parent: number;
@@ -155,6 +165,33 @@ export interface History {
   territory: { years: number[]; owner: Int16Array[] };
   routes: Route[];
   interventions: Intervention[];
+  /** Marks disasters left on the land: ash, burnt woods, craters. */
+  scars: Scar[];
+  /** Ages of history, split where the world changed, each named from the event that began it. */
+  eras: Era[];
+}
+
+/** Land a disaster changed: ash downwind of a volcano, burnt woodland, a crater lake. */
+export interface Scar {
+  kind: 'ash' | 'burnt' | 'crater';
+  cells: Int32Array;
+  from: number;
+  /** Year it has healed (burnt woods regrow), or null if it never does. */
+  to: number | null;
+  event: number;
+}
+
+/** An age of history (DESIGN.md "What counts as a key event": eras). */
+export interface Era {
+  id: number;
+  name: string;
+  from: number;
+  /** Last year, inclusive. */
+  to: number;
+  /** The event that began it (-1 for the first age, which begins with the founding). */
+  event: number;
+  /** What kind of age it was, for its colour and its blurb. */
+  mood: 'founding' | 'war' | 'peace' | 'ruin' | 'rise' | 'sundering';
 }
 
 export const POP_STEP = 5;

@@ -81,3 +81,29 @@ ul.plain li { margin: 0.2rem 0; }
   border: 1px solid #806a48; border-radius: 3px; background: rgba(243,233,210,0.9); color: var(--ink);
 }
 .zoom button:hover { background: #dcbf85; }
+
+/* History page (M4). */
+.map { position: relative; }
+.book {
+  position: absolute; inset: 0.4rem; z-index: 5; overflow-y: auto;
+  background: var(--paper); border: 1px solid #b9a679; box-shadow: 0 4px 24px rgba(40, 28, 10, 0.35);
+  font-size: 0.9rem; line-height: 1.45;
+}
+.book-head { display: flex; align-items: flex-start; justify-content: space-between; padding: 1rem 1.5rem 0.5rem; border-bottom: 2px solid #c8b891; }
+.book-head h2 { margin: 0; font-size: 2rem; font-weight: normal; letter-spacing: 0.04em; }
+.book-head p { margin: 0.1rem 0; }
+.book-head .close { font: inherit; font-size: 0.85rem; padding: 0.3rem 0.7rem; border: 1px solid #806a48; border-radius: 3px; background: #c9a86a; cursor: pointer; }
+.book-body { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 2rem; padding: 0.5rem 1.5rem 2rem; }
+.book h3 { margin: 1rem 0 0.5rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--accent); }
+.age { border-left: 6px solid; padding: 0.2rem 0 0.6rem 0.9rem; margin-bottom: 1rem; }
+.age.now { background: #f6eedb; }
+.age h4 { margin: 0.2rem 0 0; font-size: 1.25rem; font-weight: normal; }
+.age h4 .year-link { font-size: 0.85rem; margin-left: 0.3rem; }
+.age p { margin: 0.15rem 0; }
+.age-start { font-style: italic; }
+ol.people { padding-left: 1.4rem; margin: 0; }
+ol.people li { margin-bottom: 0.6rem; }
+ol.people .known { margin: 0.15rem 0 0; font-size: 0.85rem; }
+.book-button { font: inherit; font-size: 0.9rem; padding: 0.25rem 0.8rem; border: 1px solid #806a48; border-radius: 3px; background: #e8d7ae; color: var(--ink); cursor: pointer; letter-spacing: 0.04em; }
+.book-button.on, .book-button:hover { background: #f3e9d2; }
+.era-name { margin: 0; font-style: italic; color: var(--accent); }

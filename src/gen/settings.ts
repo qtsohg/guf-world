@@ -1,5 +1,5 @@
 /** Bump when generator output changes on purpose; part of every share link. */
-export const GENERATOR_VERSION = '0.5.0';
+export const GENERATOR_VERSION = '0.6.0';
 
 export interface Settings {
   /** Any text; numbers are just short seeds. */
@@ -20,6 +20,8 @@ export interface Settings {
   latitudeTop: number;
   /** Years of history to simulate. */
   historyYears: number;
+  /** How often disasters strike: calm, normal or cataclysmic (DESIGN.md "Disasters"). */
+  disasters: 'calm' | 'normal' | 'cataclysmic';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -31,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   landShare: 0.42,
   latitudeTop: 52,
   historyYears: 300,
+  disasters: 'normal',
 };
 
 export const CELL_OPTIONS = [4_000, 8_000, 16_000, 32_000, 64_000] as const;
@@ -50,5 +53,6 @@ export function normaliseSettings(partial: Partial<Settings>): Settings {
     landShare: clamp(s.landShare, 0.1, 0.9),
     latitudeTop: clamp(s.latitudeTop, -60, 85),
     historyYears: Math.round(clamp(s.historyYears, 10, 2000)),
+    disasters: s.disasters === 'calm' || s.disasters === 'cataclysmic' ? s.disasters : 'normal',
   };
 }

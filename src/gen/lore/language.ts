@@ -49,12 +49,14 @@ const ENGLISH: Record<string, string[]> = {
   place: ['ton', 'bury', 'wick', 'stead', 'ham', 'by', 'thorpe', 'gate', 'bridge', 'wall'],
   deep: ['deep', 'low'],
   hold: ['hold', 'keep', 'fort'],
+  fire: ['ash', 'ember', 'smoke', 'cinder', 'fire', 'brand'],
+  peak: ['peak', 'horn', 'fell', 'crown', 'top'],
 };
 
 const MEANING_LABEL: Record<string, string> = {
   water: 'Water', ford: 'Ford', harbour: 'Haven', farmland: 'Field', timber: 'Wood', ore: 'Iron',
   defensible: 'Hill', homeland: 'Home', place: 'Town', deep: 'Deep', hold: 'Hold', star: 'Star',
-  leaf: 'Leaf', glade: 'Glade', stone: 'Stone', song: 'Song', moon: 'Moon', hall: 'Hall',
+  leaf: 'Leaf', glade: 'Glade', stone: 'Stone', song: 'Song', moon: 'Moon', hall: 'Hall', fire: 'Fire', peak: 'Peak',
 };
 
 export function makeLanguage(race: RaceId, rng: Rng): Language {
