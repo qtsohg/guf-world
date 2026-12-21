@@ -22,6 +22,64 @@ export interface AtlasOverlay {
 const BRICK = '#a3402c';
 
 const tintCache = new WeakMap<Int16Array, HTMLCanvasElement>();
+const scarCache = new WeakMap<Int32Array, Path2D>();
+
+/** The cells a disaster marked, as one path. */
+function scarPath(api: WorldApi, cells: Int32Array): Path2D {
+  const hit = scarCache.get(cells);
+  if (hit) return hit;
+  const path = new Path2D();
+  for (const c of cells) {
+    const p = api.cellPolygon(c);
+    path.moveTo(p[0]!, p[1]!);
+    for (let j = 2; j < p.length; j += 2) path.lineTo(p[j]!, p[j + 1]!);
+    path.closePath();
+  }
+  scarCache.set(cells, path);
+  return path;
+}
+
+/** Ash downwind of a volcano, burnt woods that fade as they regrow, and crater lakes. */
+function drawScars(ctx: CanvasRenderingContext2D, api: WorldApi, view: View, year: number, land: Path2D): void {
+  const scars = api.scarsAt(year);
+  if (!scars.length) return;
+  ctx.save();
+  ctx.clip(land);
+  for (const s of scars) {
+    if (s.kind === 'crater') continue;
+    const fade = 1 - s.healed;
+    ctx.fillStyle = s.kind === 'ash' ? `rgba(105,100,94,${0.55 * fade})` : `rgba(84,58,40,${0.45 * fade})`;
+    ctx.fill(scarPath(api, s.cells));
+    // Stipple: ash specks, or the black stumps of a burnt wood.
+    ctx.fillStyle = s.kind === 'ash' ? `rgba(55,50,46,${0.7 * fade})` : `rgba(40,28,20,${0.7 * fade})`;
+    const dot = 1.3 / view.scale;
+    for (const c of s.cells) {
+      const [x, y] = api.cellCenter(c);
+      for (let k = 0; k < 3; k++) {
+        const h = Math.sin(c * 12.9898 + k * 78.233) * 43758.5453;
+        const jx = (h - Math.floor(h) - 0.5) * 18;
+        const h2 = Math.sin(c * 39.346 + k * 11.135) * 24634.6345;
+        const jy = (h2 - Math.floor(h2) - 0.5) * 18;
+        ctx.fillRect(x + jx, y + jy, dot, s.kind === 'ash' ? dot : dot * 2.5);
+      }
+    }
+  }
+  ctx.restore();
+  for (const s of scars) {
+    if (s.kind !== 'crater') continue;
+    const [x, y] = api.cellCenter(s.cells[0]!);
+    const r = 12;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(120,160,185,0.9)';
+    ctx.fill();
+    strokePx(ctx, view, (() => {
+      const p = new Path2D();
+      p.arc(x, y, r + 1.5, 0, Math.PI * 2);
+      return p;
+    })(), 1.5, 'rgba(90,70,50,0.8)');
+  }
+}
 const borderCache = new WeakMap<Int16Array, Path2D>();
 
 function realmTint(api: WorldApi, owner: Int16Array): HTMLCanvasElement {
@@ -180,6 +238,7 @@ export function drawAtlasYear(
   ctx.drawImage(realmTint(api, owner), 0, 0, W, H);
   ctx.globalAlpha = 1;
   ctx.restore();
+  drawScars(ctx, api, view, year, g.land);
   const borders = realmBorders(api, owner);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';

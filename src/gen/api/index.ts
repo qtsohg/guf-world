@@ -68,6 +68,12 @@ export interface WorldApi {
   routesAt(year: number): RouteView[];
   /** The fiercest battlefields up to a year, for map markers. */
   battlefieldsAt(year: number, max?: number): EventView[];
+  /** Ages of history, for the timeline bands and the History page (M4). */
+  eras(): EraView[];
+  /** Land marked by disasters and still marked in a year: ash, burnt woods, craters. */
+  scarsAt(year: number): ScarView[];
+  /** The world's history as a book: ages with their great events, notable people, great disasters. */
+  historyBook(): HistoryBook;
 
   summary(): WorldSummary;
 }
@@ -187,6 +193,33 @@ export interface RealmInfo {
   capital: number;
   /** "a hereditary monarchy"... */
   government: string;
+}
+
+export interface EraView {
+  id: number;
+  name: string;
+  from: number;
+  to: number;
+  mood: 'founding' | 'war' | 'peace' | 'ruin' | 'rise' | 'sundering';
+  /** The event that began it (null for the first age). */
+  event: EventView | null;
+}
+
+export interface ScarView {
+  kind: 'ash' | 'burnt' | 'crater';
+  cells: Int32Array;
+  from: number;
+  /** 0 when fresh, rising to 1 as it heals (burnt woods regrow); 0 for scars that never heal. */
+  healed: number;
+  event: number;
+}
+
+export interface HistoryBook {
+  ages: { era: EraView; highlights: EventView[] }[];
+  /** Ranked by the weight of what they did. */
+  people: { figure: FigureView; deeds: number; best: EventView }[];
+  /** The great disasters, in time order. */
+  disasters: EventView[];
 }
 
 export interface FigureView {
@@ -493,6 +526,8 @@ export function worldApi(world: World): WorldApi {
   }
 
   // People.
+  const eraViews = (): EraView[] =>
+    (h.eras ?? []).map((e) => ({ id: e.id, name: e.name, from: e.from, to: e.to, mood: e.mood, event: e.event >= 0 ? view(h.events[e.event]!) : null }));
   const eventsByFigure = new Map<number, HistEvent[]>();
   for (const e of h.events) {
     for (const a of e.actors) {
@@ -786,6 +821,51 @@ export function worldApi(world: World): WorldApi {
         out.push({ id: r.id, kind: r.kind, a: r.a, b: r.b, since: r.year, cells: r.cells, event: r.event });
       }
       return out;
+    },
+    eras: eraViews,
+    scarsAt(year) {
+      return (h.scars ?? [])
+        .filter((x) => x.from <= year && (x.to === null || x.to > year))
+        .map((x) => ({ kind: x.kind, cells: x.cells, from: x.from, healed: x.to === null ? 0 : (year - x.from) / (x.to - x.from), event: x.event }));
+    },
+    historyBook() {
+      const ages = eraViews().map((era) => ({
+        era,
+        highlights: h.events
+          .filter((e) => e.year >= era.from && e.year <= era.to && e.type !== 'figure.died' && e.type !== 'trade.established')
+          .sort((a, b) => b.importance - a.importance || a.id - b.id)
+          // At most two of a kind, so an age reads as more than a list of foundings.
+          .filter((e, _, all) => all.filter((x) => x.type === e.type && x.importance >= e.importance && x.id !== e.id && (x.importance > e.importance || x.id < e.id)).length < 2)
+          .slice(0, 6)
+          .sort((a, b) => a.year - b.year || a.id - b.id)
+          .map(view),
+      }));
+      const people = h.figures
+        .map((f) => {
+          const list = (eventsByFigure.get(f.id) ?? []).filter((e) => e.type !== 'figure.died' && e.type !== 'ruler.died');
+          // Diminishing returns within a kind of deed, so forty battles don't outweigh a crown and a war.
+          const byType = new Map<string, number[]>();
+          for (const e of list) byType.set(e.type, [...(byType.get(e.type) ?? []), e.importance]);
+          let score = 0;
+          for (const v of byType.values()) {
+            v.sort((a, b) => b - a);
+            score += v[0]! + 0.25 * v.slice(1).reduce((a, b) => a + b, 0);
+          }
+          const best = list.slice().sort((a, b) => b.importance - a.importance || a.id - b.id)[0];
+          return { f, score, list, best };
+        })
+        .filter((x) => x.best && x.list.length >= 2)
+        .sort((a, b) => b.score - a.score || a.f.id - b.f.id)
+        .slice(0, 12)
+        .map((x) => ({ figure: figureView(x.f.id), deeds: x.list.length, best: view(x.best!) }));
+      const kinds = new Set<EventType>(['eruption', 'earthquake', 'tsunami', 'flood', 'plague', 'wildfire', 'winter', 'star.fell']);
+      const disasters = h.events
+        .filter((e) => kinds.has(e.type))
+        .sort((a, b) => b.importance - a.importance || a.id - b.id)
+        .slice(0, 10)
+        .sort((a, b) => a.year - b.year || a.id - b.id)
+        .map(view);
+      return { ages, people, disasters };
     },
     battlefieldsAt(year, max = 14) {
       return h.events

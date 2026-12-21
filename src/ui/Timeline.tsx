@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { WorldApi } from '../gen/api';
+import { MOOD_COLOUR, capFirst } from './eras';
 
 interface Props {
   api: WorldApi;
@@ -34,7 +35,8 @@ export function Timeline({ api, year, onYear, onStep }: Props) {
     if (playing && year >= last) setPlaying(false);
   }, [playing, year, last]);
 
-  const H = 64;
+  const H = 80;
+  const BAND = 14;
   const PAD = 12;
   const xOf = (y: number) => PAD + ((width - 2 * PAD) * y) / Math.max(1, last);
   const yearOf = (px: number) => Math.round(Math.max(0, Math.min(last, ((px - PAD) / Math.max(1, width - 2 * PAD)) * last)));
@@ -50,6 +52,22 @@ export function Timeline({ api, year, onYear, onStep }: Props) {
     const ctx = c.getContext('2d')!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, H);
+
+    // Ages as coloured bands along the top, named where they fit.
+    ctx.font = 'italic 10px Georgia, serif';
+    ctx.textBaseline = 'middle';
+    for (const era of api.eras()) {
+      const x0 = xOf(era.from);
+      const x1 = era.to >= last ? width - PAD : xOf(era.to + 1);
+      ctx.fillStyle = MOOD_COLOUR[era.mood];
+      ctx.globalAlpha = 0.28;
+      ctx.fillRect(x0, 1, Math.max(1, x1 - x0 - 1), BAND);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#3b2e1c';
+      const label = capFirst(era.name);
+      if (ctx.measureText(label).width < x1 - x0 - 8) ctx.fillText(label, x0 + 4, 1 + BAND / 2);
+    }
+    ctx.textBaseline = 'alphabetic';
 
     // Wars as bands under the spikes.
     const base = H - 18;
@@ -67,7 +85,7 @@ export function Timeline({ api, year, onYear, onStep }: Props) {
       ctx.lineWidth = v > 0.6 ? 2 : 1;
       ctx.beginPath();
       ctx.moveTo(xOf(y), base);
-      ctx.lineTo(xOf(y), base - 4 - 36 * v ** 1.3);
+      ctx.lineTo(xOf(y), base - 4 - 38 * v ** 1.3);
       ctx.stroke();
     }
     ctx.strokeStyle = '#8a7a5a';
@@ -86,7 +104,7 @@ export function Timeline({ api, year, onYear, onStep }: Props) {
     ctx.strokeStyle = '#c9302c';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(xOf(year), 2);
+    ctx.moveTo(xOf(year), BAND + 3);
     ctx.lineTo(xOf(year), base + 2);
     ctx.stroke();
   }, [api, width, year, last]);

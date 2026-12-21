@@ -30,7 +30,7 @@ interface EventRowProps {
   onFocus: (cell: number | null) => void;
 }
 
-function EventRow({ e, here, hereFigure, onYear, onTown, onFocus }: EventRowProps) {
+export function EventRow({ e, here, hereFigure, onYear, onTown, onFocus }: EventRowProps) {
   const nav = useContext(Nav);
   return (
     <li
@@ -73,9 +73,11 @@ export function YearPanel({ api, year, onYear, onTown, onFocus }: YearPanelProps
   const realms = api.realms();
   const living = realms.filter((r) => r.founded <= year && (r.fell === null || r.fell > year));
   const towns = api.settlementsAt(year);
+  const era = api.eras().find((e) => year >= e.from && year <= e.to);
   return (
     <div className="panel">
       <h2>Year {year}</h2>
+      {era && <p className="era-name">{era.name.charAt(0).toUpperCase() + era.name.slice(1)}</p>}
       <p className="muted">
         {living.length} realms, {towns.filter((t) => t.tier !== 'ruin').length} settlements
         {wars.length ? `, ${wars.length} ${wars.length === 1 ? 'war' : 'wars'}` : ', at peace'}
@@ -115,7 +117,7 @@ export function YearPanel({ api, year, onYear, onTown, onFocus }: YearPanelProps
   );
 }
 
-function Realm({ api, id }: { api: WorldApi; id: number }) {
+export function Realm({ api, id }: { api: WorldApi; id: number }) {
   const r = api.realms()[id]!;
   const nav = useContext(Nav);
   return (
@@ -125,7 +127,7 @@ function Realm({ api, id }: { api: WorldApi; id: number }) {
   );
 }
 
-function Person({ api, id }: { api: WorldApi; id: number }) {
+export function Person({ api, id }: { api: WorldApi; id: number }) {
   const nav = useContext(Nav);
   return (
     <button className="person" onClick={() => nav.onFigure(id)}>
@@ -145,7 +147,7 @@ const TRAIT_LABEL: Record<string, string> = {
   weak: 'weak-willed',
 };
 
-const DEATH_LABEL: Record<string, string> = { age: 'of old age', battle: 'in battle', murder: 'murdered', deposed: 'when the realm fell' };
+const DEATH_LABEL: Record<string, string> = { age: 'of old age', battle: 'in battle', murder: 'murdered', deposed: 'when the realm fell', plague: 'of the plague', disaster: 'in a disaster' };
 
 interface RealmPanelProps {
   api: WorldApi;

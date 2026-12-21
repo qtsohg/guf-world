@@ -6,6 +6,8 @@ import { DEPOSIT_NAMES, type Deposit } from '../resources/resources';
 import type { World } from '../world';
 import { MinHeap } from '../util/heap';
 import { hereditary, makeFigure, pickGovernment, title } from './figures';
+import { DISASTER_RATE, FREQUENCY, buildHazards, disasterName, type DisasterFrequency, type DisasterKind, type Hazards } from './disasters';
+import { computeEras } from './eras';
 import { computeImportance } from './importance';
 import { RouteFinder } from './routes';
 import { baseCapacity, buildSiteMap, scoreSite, type SiteMap } from './sites';
@@ -22,10 +24,11 @@ import {
   type PushFactor,
   type Realm,
   type Route,
+  type Scar,
   type Settlement,
 } from './types';
 
-type SimWorld = Pick<World, 'mesh' | 'elevation' | 'climate' | 'rivers' | 'biome' | 'resources'> & { peoples: Peoples };
+type SimWorld = Pick<World, 'mesh' | 'elevation' | 'climate' | 'rivers' | 'biome' | 'resources' | 'tectonics'> & { peoples: Peoples };
 
 /** Population thresholds of the size tiers: village, town, city. */
 export const TIERS = [0, 1500, 6000] as const;
@@ -73,7 +76,13 @@ interface War {
  * draws from its own per-year random stream, so a change in one year only
  * ripples forward. Story edits arrive as `interventions`.
  */
-export function runHistory(world: SimWorld, years: number, rng: Rng, interventions: Intervention[] = []): History {
+export function runHistory(
+  world: SimWorld,
+  years: number,
+  rng: Rng,
+  interventions: Intervention[] = [],
+  frequency: DisasterFrequency = 'normal',
+): History {
   const { mesh } = world;
   const cultures = world.peoples.cultures;
   const sites: SiteMap = buildSiteMap(world);
@@ -701,6 +710,321 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
     grudges.push({ holder, against, event, weight, about });
   }
 
+  // ---- Disasters (DESIGN.md "Disasters"). ----
+  const hazards: Hazards = buildHazards(world);
+  const rate = FREQUENCY[frequency];
+  /** A lasting hit to a town's harvest: ash on the fields, a hungry winter. */
+  const blight: { until: number; factor: number; cause: number }[] = [];
+  /** Realms whose walls a quake brought down, and when they will stand again. */
+  const shaken = new Map<number, { until: number; event: number }>();
+  const scars: Scar[] = [];
+  const volcanoName = new Map<number, string>();
+  const eruptions = new Map<number, number>();
+  let lastEruption = -100;
+
+  const living = () => settlements.filter((s) => alive[s.id]);
+  const nearestTown = (cell: number) => {
+    let best = -1;
+    let bd = Infinity;
+    for (const s of settlements) {
+      if (!alive[s.id]) continue;
+      const d = dist(s.cell, cell);
+      if (d < bd) {
+        bd = d;
+        best = s.id;
+      }
+    }
+    return best;
+  };
+  const langAt = (cell: number) => {
+    const t = nearestTown(cell);
+    return cultures[t >= 0 ? settlements[t]!.culture : 0]!.language;
+  };
+  const cellsWithin = (centre: number, km: number, keep: (c: number) => boolean = () => true) => {
+    const out: number[] = [];
+    for (let c = 0; c < mesh.count; c++) if (dist(c, centre) <= km && keep(c)) out.push(c);
+    return out;
+  };
+
+  /** Hunger: a town past what its fields can feed loses people to famine. */
+  function starve(s: number, year: number, cause: number, r: Rng): void {
+    if (pop[s]! <= 0.6 * cap[s]!) return;
+    const deaths = Math.round(pop[s]! * r.range(0.1, 0.28));
+    pop[s]! -= deaths;
+    const famine = record(
+      'famine',
+      year,
+      [{ role: 'victim', ref: { kind: 'settlement', id: s } }],
+      [cause],
+      { name: settlements[s]!.name, deaths, pop: Math.round(pop[s]!) },
+      { cell: settlements[s]!.cell, settlement: s },
+    );
+    lastFamine[s] = { id: famine, year };
+  }
+
+  /** A town lost to a disaster: buried, drowned, shaken down, burned or struck. It stays as a ruin. */
+  function destroyTown(s: number, year: number, how: string, cause: number, disaster: string): void {
+    const T = settlements[s]!;
+    const realm = realmOf(s);
+    const wasCapital = realmAlive[realm] && capitalOf(realm) === s;
+    const before = Math.round(pop[s]!);
+    alive[s] = false;
+    T.ruined = year;
+    pop[s] = 0;
+    const ev = record(
+      'settlement.destroyed',
+      year,
+      [
+        { role: 'settlement', ref: { kind: 'settlement', id: s } },
+        { role: 'realm', ref: { kind: 'realm', id: realm } },
+      ],
+      [cause],
+      { name: T.name, realm: realms[realm]!.name, how, disaster, pop: before },
+      { cell: T.cell, settlement: s },
+    );
+    if (!realmAlive[realm]) return;
+    if (!aliveIn(realm).length) realmFalls(realm, year, ev);
+    else if (wasCapital) moveCapital(realm, year, ev);
+  }
+
+  /** People lost to a disaster; returns how many. */
+  function cull(s: number, share: number): number {
+    const deaths = Math.round(pop[s]! * share);
+    pop[s] = Math.max(30, pop[s]! - deaths);
+    return deaths;
+  }
+
+  function disasterActors(towns: number[]): Actor[] {
+    return towns.slice(0, 8).map((t) => ({ role: 'victim', ref: { kind: 'settlement', id: t } }) as Actor);
+  }
+
+  function eruption(year: number, r: Rng): void {
+    if (!hazards.volcanoes.length) return;
+    const v = r.pick(hazards.volcanoes);
+    if (!volcanoName.has(v)) {
+      const pn = placeName(langAt(v), 'fire', 'peak', r.int(0, 3));
+      volcanoName.set(v, `Mount ${pn.name}`);
+    }
+    const mount = volcanoName.get(v)!;
+    const times = (eruptions.get(v) ?? 0) + 1;
+    eruptions.set(v, times);
+    const ORDINAL = ['', '', 'Second ', 'Third ', 'Fourth ', 'Fifth '];
+    const wind = world.climate.wind[v]! || 1;
+    // Ash falls round the mountain and far downwind.
+    const ash = cellsWithin(v, 260, (c) => {
+      if (world.elevation.water[c]) return false;
+      const dx = (mesh.x[c]! - mesh.x[v]!) * wind;
+      const dy = Math.abs(mesh.y[c]! - mesh.y[v]!);
+      return dist(c, v) <= 55 || (dx > 0 && dy < 25 + dx * 0.3);
+    });
+    const ashSet = new Set(ash);
+    const near = living().filter((s) => dist(s.cell, v) <= 45).map((s) => s.id);
+    const downwind = living()
+      .filter((s) => !near.includes(s.id))
+      .filter((s) => ashSet.has(s.cell) || ((mesh.x[s.cell]! - mesh.x[v]!) * wind > -60 && dist(s.cell, v) <= 380))
+      .map((s) => s.id);
+    const ev = record(
+      'eruption',
+      year,
+      disasterActors([...near, ...downwind]),
+      [],
+      { name: disasterName('eruption', r, mount).replace(/^the /, `the ${ORDINAL[times] ?? ''}`), mountain: mount, towns: near.length + downwind.length, buried: 0, deaths: 0, pop: 0 },
+      { cell: v },
+    );
+    // Count the dead and the buried from what actually happened.
+    let deaths = 0;
+    let buried = 0;
+    for (const s of near) {
+      if (r.chance(0.6)) {
+        deaths += pop[s]!;
+        buried++;
+        destroyTown(s, year, 'buried', ev, mount);
+      } else deaths += cull(s, r.range(0.3, 0.6));
+    }
+    for (const s of downwind) if (ashSet.has(settlements[s]!.cell)) deaths += cull(s, r.range(0.05, 0.2));
+    events[ev]!.facts.buried = buried;
+    events[ev]!.facts.deaths = Math.round(deaths);
+    events[ev]!.facts.pop = Math.round(deaths * 4);
+    // Harvests fail under the ash for years.
+    for (const s of downwind) blight[s] = { until: year + r.int(2, 4), factor: ashSet.has(settlements[s]!.cell) ? 0.5 : 0.7, cause: ev };
+    scars.push({ kind: 'ash', cells: Int32Array.from(ash), from: year, to: year + 60, event: ev });
+    lastEruption = year;
+  }
+
+  function earthquake(year: number, r: Rng): void {
+    if (!hazards.quake.length) return;
+    const c = r.pick(hazards.quake);
+    const radius = r.range(140, 300);
+    const hit = living().filter((s) => dist(s.cell, c) <= radius).map((s) => s.id);
+    if (!hit.length) return;
+    const ev = record('earthquake', year, disasterActors(hit), [], { name: disasterName('earthquake', r), towns: hit.length, pop: 0, deaths: 0 }, { cell: c });
+    let deaths = 0;
+    for (const s of hit) {
+      const close = 1 - dist(settlements[s]!.cell, c) / radius;
+      deaths += cull(s, r.range(0.03, 0.12) + 0.12 * close);
+      const realm = realmOf(s);
+      // Walls down in the capital: an open door for a hungry neighbour.
+      if (capitalOf(realm) === s) shaken.set(realm, { until: year + 6, event: ev });
+    }
+    events[ev]!.facts.deaths = deaths;
+    events[ev]!.facts.pop = deaths * 6;
+  }
+
+  function tsunami(year: number, r: Rng): void {
+    if (!hazards.trench.length) return;
+    const c = r.pick(hazards.trench);
+    const hit = living()
+      .filter((s) => sites.factors.harbour[s.cell]! > 0 && dist(s.cell, c) <= 420)
+      .map((s) => s.id);
+    if (!hit.length) return;
+    const ev = record('tsunami', year, disasterActors(hit), [], { name: disasterName('tsunami', r), towns: hit.length, deaths: 0, pop: 0 }, { cell: c });
+    let deaths = 0;
+    for (const s of hit) {
+      if (tierOf(pop[s]!) === 0 && r.chance(0.3)) {
+        deaths += pop[s]!;
+        destroyTown(s, year, 'drowned', ev, String(events[ev]!.facts.name));
+      } else deaths += cull(s, r.range(0.15, 0.45));
+    }
+    events[ev]!.facts.deaths = Math.round(deaths);
+    events[ev]!.facts.pop = Math.round(deaths * 4);
+  }
+
+  function flood(year: number, r: Rng): void {
+    if (!hazards.flood.length) return;
+    const c = r.pick(hazards.flood);
+    const hit = living()
+      .filter((s) => dist(s.cell, c) <= 110 && (world.rivers.river[s.cell] || dist(s.cell, c) <= 50))
+      .map((s) => s.id);
+    if (!hit.length) return;
+    const ev = record('flood', year, disasterActors(hit), [], { name: disasterName('flood', r), towns: hit.length, deaths: 0, pop: 0 }, { cell: c });
+    let deaths = 0;
+    for (const s of hit) {
+      deaths += cull(s, r.range(0.05, 0.18));
+      blight[s] = { until: year + 1, factor: 0.7, cause: ev };
+    }
+    events[ev]!.facts.deaths = deaths;
+    events[ev]!.facts.pop = deaths * 5;
+  }
+
+  function plague(year: number, r: Rng): void {
+    // It starts in a busy city and travels the trade roads.
+    const cities = living().filter((s) => tierOf(pop[s.id]!) >= 1 && links[s.id]!.length >= 2);
+    if (cities.length < 3) return;
+    const start = r.pick(cities).id;
+    const reached = new Map<number, number>([[start, 0]]);
+    const queue = [start];
+    for (let q = 0; q < queue.length; q++) {
+      const s = queue[q]!;
+      const hop = reached.get(s)!;
+      if (hop >= 4) continue;
+      for (const t of links[s]!) {
+        if (!alive[t] || reached.has(t) || !r.chance(0.7 - hop * 0.1)) continue;
+        reached.set(t, hop + 1);
+        queue.push(t);
+      }
+    }
+    const hit = [...reached.keys()];
+    const ev = record(
+      'plague',
+      year,
+      disasterActors(hit),
+      [],
+      { name: disasterName('plague', r), origin: settlements[start]!.name, towns: hit.length, deaths: 0, pop: 0 },
+      { cell: settlements[start]!.cell, settlement: start },
+    );
+    let deaths = 0;
+    for (const s of hit) {
+      // Big cities suffer worst.
+      deaths += cull(s, r.range(0.1, 0.25) * (1 - reached.get(s)! * 0.12) + (tierOf(pop[s]!) === 2 ? 0.1 : 0));
+      const realm = realmOf(s);
+      if (realmAlive[realm] && capitalOf(realm) === s && figures[ruler[realm]!]?.died === null && r.chance(0.2)) {
+        rulerDies(realm, year, 'plague', [ev], rng.fork('politics', year, realm, 'plague'));
+      }
+    }
+    events[ev]!.facts.deaths = deaths;
+    events[ev]!.facts.pop = deaths * 3;
+  }
+
+  function wildfire(year: number, r: Rng): void {
+    if (!hazards.fire.length) return;
+    const c = r.pick(hazards.fire);
+    const radius = r.range(50, 130);
+    const fireSet = new Set(hazards.fire);
+    const burnt = cellsWithin(c, radius, (x) => fireSet.has(x));
+    const hit = living()
+      .filter((s) => dist(s.cell, c) <= radius)
+      .map((s) => s.id);
+    if (burnt.length < 4 || !hit.length) return;
+    const ev = record('wildfire', year, disasterActors(hit), [], { name: disasterName('wildfire', r), towns: hit.length, deaths: 0, pop: 0, near: settlements[hit[0]!]!.name }, { cell: c });
+    let deaths = 0;
+    for (const s of hit) {
+      if (tierOf(pop[s]!) === 0 && r.chance(0.15)) {
+        deaths += pop[s]!;
+        destroyTown(s, year, 'burned', ev, String(events[ev]!.facts.name));
+      } else deaths += cull(s, r.range(0.03, 0.12));
+    }
+    events[ev]!.facts.deaths = Math.round(deaths);
+    events[ev]!.facts.pop = Math.round(deaths * 4);
+    scars.push({ kind: 'burnt', cells: Int32Array.from(burnt), from: year, to: year + 40, event: ev });
+  }
+
+  function winter(year: number, r: Rng): void {
+    // A volcano's ash can bring the cold south.
+    const afterAsh = year - lastEruption <= 1;
+    const pool = hazards.cold.length ? hazards.cold : afterAsh ? hazards.land : [];
+    if (!pool.length) return;
+    const c = r.pick(pool);
+    const radius = r.range(300, 600) * (afterAsh ? 1.5 : 1);
+    const hit = living()
+      .filter((s) => dist(s.cell, c) <= radius)
+      .map((s) => s.id);
+    if (hit.length < 2) return;
+    let ashEvent = -1;
+    if (afterAsh) for (let i = events.length - 1; i >= 0 && ashEvent < 0; i--) if (events[i]!.type === 'eruption') ashEvent = i;
+    const ev = record('winter', year, disasterActors(hit), ashEvent >= 0 ? [ashEvent] : [], { name: disasterName('winter', r), towns: hit.length, pop: 0 }, { cell: c });
+    let total = 0;
+    for (const s of hit) {
+      total += pop[s]!;
+      blight[s] = { until: year, factor: 0.5, cause: ev };
+    }
+    events[ev]!.facts.pop = Math.round(total);
+  }
+
+  function fallingStar(year: number, r: Rng): void {
+    const c = r.pick(hazards.land);
+    const near = living()
+      .filter((s) => dist(s.cell, c) <= 70)
+      .map((s) => s.id);
+    const nearest = nearestTown(c);
+    const ev = record(
+      'star.fell',
+      year,
+      disasterActors(near),
+      [],
+      { name: disasterName('star', r), near: nearest >= 0 ? settlements[nearest]!.name : '', km: nearest >= 0 ? Math.round(dist(settlements[nearest]!.cell, c)) : 0, towns: near.length, pop: 4000 },
+      { cell: c },
+    );
+    for (const s of near) {
+      if (dist(settlements[s]!.cell, c) <= 25) destroyTown(s, year, 'struck', ev, 'the Falling Star');
+      else cull(s, r.range(0.05, 0.2));
+    }
+    scars.push({ kind: 'crater', cells: Int32Array.from([c]), from: year, to: null, event: ev });
+  }
+
+  function disasters(year: number): void {
+    if (year === 0) return;
+    const r = rng.fork('disaster', year);
+    const roll = (k: DisasterKind) => r.chance(DISASTER_RATE[k] * rate);
+    if (roll('eruption')) eruption(year, r);
+    if (roll('earthquake')) earthquake(year, r);
+    if (roll('tsunami')) tsunami(year, r);
+    if (roll('flood')) flood(year, r);
+    if (year > 40 && roll('plague')) plague(year, r);
+    if (roll('wildfire')) wildfire(year, r);
+    if (year - lastEruption === 1 ? r.chance(0.35) : roll('winter')) winter(year, r);
+    if (roll('star')) fallingStar(year, r);
+  }
+
   // ---- Year 0: the founding groups arrive. ----
   {
     const r0 = rng.fork('founding', 0);
@@ -762,11 +1086,19 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
 
   // ---- The yearly loop. ----
   for (let year = 0; year < years; year++) {
-    // Disasters and harvest: droughts are regional, so neighbours starve together.
+    // Disasters strike first; their ash and frost then spoil the harvest.
+    disasters(year);
+    // Harvest: droughts are regional, so neighbours starve together.
     const luck = settlements.map(() => 1);
     {
       const r = rng.fork('climate', year);
       for (let s = 0; s < settlements.length; s++) luck[s] = r.range(0.92, 1.08);
+      for (let s = 0; s < settlements.length; s++) {
+        const b = blight[s];
+        if (!b || b.until < year || !alive[s]) continue;
+        luck[s] = luck[s]! * b.factor;
+        if (b.factor <= 0.6 && r.chance(0.5)) starve(s, year, b.cause, r);
+      }
       if (year > 0 && r.chance(0.07)) {
         const living = settlements.filter((s) => alive[s.id]);
         if (living.length) {
@@ -776,19 +1108,7 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
           const drought = record('drought', year, [], [], { radiusKm: Math.round(radius), settlements: hit.length }, { cell: centre });
           for (const s of hit) {
             luck[s.id] = 0.55;
-            if (pop[s.id]! > 0.6 * cap[s.id]!) {
-              const deaths = Math.round(pop[s.id]! * r.range(0.1, 0.28));
-              pop[s.id]! -= deaths;
-              const famine = record(
-                'famine',
-                year,
-                [{ role: 'victim', ref: { kind: 'settlement', id: s.id } }],
-                [drought],
-                { name: s.name, deaths, pop: Math.round(pop[s.id]!) },
-                { cell: s.cell, settlement: s.id },
-              );
-              lastFamine[s.id] = { id: famine, year };
-            }
+            starve(s.id, year, drought, r);
           }
         }
       }
@@ -923,6 +1243,8 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
                   { role: 'ally', ref: { kind: 'realm', id: a } },
                   { role: 'ally', ref: { kind: 'realm', id: b } },
                   { role: 'against', ref: { kind: 'realm', id: foe } },
+                  { role: 'ruler', ref: { kind: 'figure', id: ruler[a]! } },
+                  { role: 'ruler', ref: { kind: 'figure', id: ruler[b]! } },
                 ],
                 [realms[a]!.rulers[realms[a]!.rulers.length - 1]!.event, realms[b]!.rulers[realms[b]!.rulers.length - 1]!.event],
                 { a: realms[a]!.name, b: realms[b]!.name, foe: realms[foe]!.name, rulerA: rulerName(ruler[a]!), rulerB: rulerName(ruler[b]!) },
@@ -961,7 +1283,8 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
             (hasTrait(att, 'cruel') ? 1.2 : 1) *
             (hasTrait(att, 'cautious') ? 0.5 : 1) *
             (hasTrait(att, 'weak') ? 0.6 : 1) *
-            (hasTrait(att, 'just') ? 0.8 : 1);
+            (hasTrait(att, 'just') ? 0.8 : 1) *
+            ((shaken.get(def)?.until ?? -1) >= year ? 1.8 : 1);
           if (!r.chance(0.15 * aggr * odds * (-rel) * weary * mood)) continue;
           if (!allowed('war.declared', year, [att, def])) continue;
 
@@ -999,6 +1322,10 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
             causes.push(lostEvent);
             reason = 'reclaim';
             about = settlements[lost]!.name;
+          } else if ((shaken.get(def)?.until ?? -1) >= year) {
+            causes.push(shaken.get(def)!.event);
+            reason = 'weakness';
+            about = settlements[capitalOf(def)]!.name;
           }
           if (frontier) {
             causes.push(settlements[frontier.s]!.foundingEvent);
@@ -1022,6 +1349,7 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
             [
               { role: 'attacker', ref: { kind: 'realm', id: att } },
               { role: 'defender', ref: { kind: 'realm', id: def } },
+              { role: 'ruler', ref: { kind: 'figure', id: ruler[att]! } },
             ],
             causes,
             { attacker: realms[att]!.name, defender: realms[def]!.name, reason, about, pop: Math.round(sAtt + sDef) * 10 },
@@ -1240,7 +1568,7 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
   }
 
   computeImportance(events);
-  return {
+  const h: History = {
     years,
     events,
     settlements,
@@ -1249,5 +1577,9 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
     routes,
     interventions,
     figures,
+    scars,
+    eras: [],
   };
+  h.eras = computeEras(h);
+  return h;
 }

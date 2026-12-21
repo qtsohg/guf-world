@@ -4,6 +4,7 @@ import { CELL_OPTIONS, type Settings } from '../gen/settings';
 import { generator } from '../worker/client';
 import { DEBUG_LAYERS, type DebugLayer } from '../render/debug';
 import { MapView, type MapStyle } from './MapView';
+import { HistoryBook } from './HistoryBook';
 import { FigurePanel, Nav, RealmPanel, RegionPanel, TownPanel, YearPanel } from './Panels';
 import { Timeline } from './Timeline';
 import { hashFromState, stateFromHash } from './url';
@@ -28,6 +29,7 @@ export function App() {
   const [region, setRegionRaw] = useState<number | null>(initial.region);
   const [realm, setRealmRaw] = useState<number | null>(initial.realm);
   const [figure, setFigureRaw] = useState<number | null>(initial.figure);
+  const [book, setBook] = useState(initial.book);
   const [style, setStyle] = useState<MapStyle>(initial.style);
   const [debugLayer, setDebugLayer] = useState<DebugLayer>(
     DEBUG_LAYERS.includes(initial.layer as DebugLayer) ? (initial.layer as DebugLayer) : 'elevation',
@@ -38,6 +40,7 @@ export function App() {
     setRegionRaw(null);
     setRealmRaw(null);
     setFigureRaw(null);
+    setBook(false);
   }, []);
   const setTown = useCallback(
     (t: number | null) => {
@@ -102,16 +105,21 @@ export function App() {
   // Keep the URL shareable.
   useEffect(() => {
     if (!api) return;
-    const hash = hashFromState({ settings, year, town, region, realm, figure, style, layer: debugLayer });
+    const hash = hashFromState({ settings, year, town, region, realm, figure, book, style, layer: debugLayer });
     if (location.hash !== hash) history.replaceState(null, '', hash);
-  }, [api, settings, year, town, region, realm, figure, style, debugLayer]);
+  }, [api, settings, year, town, region, realm, figure, book, style, debugLayer]);
 
   // Follow share links and hand-edited hashes.
   useEffect(() => {
     const onHash = () => {
       const next = stateFromHash(location.hash);
       setSettings((s) =>
-        s.seed === next.settings.seed && s.historySeed === next.settings.historySeed && s.cells === next.settings.cells ? s : next.settings,
+        s.seed === next.settings.seed &&
+        s.historySeed === next.settings.historySeed &&
+        s.cells === next.settings.cells &&
+        s.disasters === next.settings.disasters
+          ? s
+          : next.settings,
       );
       setSeedDraft(next.settings.seed);
       setYear(next.year ?? -1);
@@ -119,6 +127,7 @@ export function App() {
       setRegionRaw(next.region);
       setRealmRaw(next.realm);
       setFigureRaw(next.figure);
+      setBook(next.book);
       setStyle(next.style);
       if (DEBUG_LAYERS.includes(next.layer as DebugLayer)) setDebugLayer(next.layer as DebugLayer);
     };
@@ -195,7 +204,21 @@ export function App() {
               ))}
             </select>
           </label>
+          <label title="How often disasters strike">
+            Disasters
+            <select
+              value={settings.disasters}
+              onChange={(e) => setSettings((s) => ({ ...s, disasters: e.target.value as Settings['disasters'] }))}
+            >
+              <option value="calm">calm</option>
+              <option value="normal">normal</option>
+              <option value="cataclysmic">cataclysmic</option>
+            </select>
+          </label>
         </form>
+        <button className={`book-button${book ? ' on' : ''}`} onClick={() => setBook((b) => !b)} disabled={!api}>
+          History
+        </button>
         <div className="styles" role="group" aria-label="Map style">
           {(['atlas', 'political', 'debug'] as const).map((st) => (
             <button key={st} className={st === style ? 'on' : ''} onClick={() => setStyle(st)}>
@@ -233,6 +256,11 @@ export function App() {
               onSelectRegion={(id) => setRegion(id)}
               onHover={(cell, t, r) => setHover({ cell, town: t, region: r })}
             />
+          )}
+          {api && book && (
+            <Nav.Provider value={nav}>
+              <HistoryBook api={api} year={shownYear} onClose={() => setBook(false)} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
+            </Nav.Provider>
           )}
         </section>
         <aside className="side">
