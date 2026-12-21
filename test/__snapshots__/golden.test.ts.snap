@@ -1,0 +1,19 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`golden seeds (generator v0.1.0) > seed "42" is unchanged 1`] = `
+{
+  "mesh": "eb5477bf",
+}
+`;
+
+exports[`golden seeds (generator v0.1.0) > seed "deepford" is unchanged 1`] = `
+{
+  "mesh": "d8e72afa",
+}
+`;
+
+exports[`golden seeds (generator v0.1.0) > seed "ironspine" is unchanged 1`] = `
+{
+  "mesh": "729b3c08",
+}
+`;
