@@ -30,8 +30,9 @@ const WAR_REASON: Record<string, (about: string) => string> = {
   ambition: () => 'out of plain ambition',
 };
 
-function pullText(factor: string, race: RaceId | ''): string {
+function pullText(factor: string, race: RaceId | '', ore = ''): string {
   if (factor === 'homeland' && race) return HOMELAND[race];
+  if (factor === 'ore' && ore) return ore === 'salt' ? 'beside rich beds of salt' : ore === 'gems' ? 'near seams of gemstones' : ore === 'coal' ? 'over seams of coal' : `near veins of ${ore}`;
   return PULL[factor as SiteFactor] ?? '';
 }
 
@@ -49,7 +50,7 @@ export function describeEvent(e: HistEvent): string {
     case 'realm.founded':
       return `The ${RACES[s('race') as RaceId]?.plural ?? 'founders'} founded the ${s('realm')}, with ${s('capital')} as its seat.`;
     case 'settlement.founded': {
-      const where = joinReasons(pullText(s('reason1'), race), pullText(s('reason2'), race));
+      const where = joinReasons(pullText(s('reason1'), race, s('ore')), pullText(s('reason2'), race, s('ore')));
       const who =
         s('push') === 'arrival'
           ? `the first ${race ? RACES[race].plural : 'settlers'} to come to these lands`

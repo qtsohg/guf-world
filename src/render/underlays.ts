@@ -44,6 +44,10 @@ const LAND_TINT: Partial<Record<number, string>> = {
   [Biome.TemperateRainforest]: '#d8e3b6',
   [Biome.TropicalSeasonalForest]: '#e0e5b4',
   [Biome.TropicalRainforest]: '#d6e1b0',
+  [Biome.Alpine]: '#e8e2cf',
+  [Biome.Glacier]: '#f4f7f8',
+  [Biome.Marsh]: '#d9e2c4',
+  [Biome.SaltFlat]: '#f6f3ea',
 };
 
 function canvas(w: number, h: number) {

@@ -24,6 +24,8 @@ const ADJ: Record<RegionKind, string[]> = {
   [RegionKind.Plains]: ['Golden', 'Wide', 'High', 'Windy', 'Long', 'Horse', 'Barley', 'Lark', 'Fair', 'Open'],
   [RegionKind.Tundra]: ['Frozen', 'White', 'Bleak', 'Howling', 'Lonely', 'Grey', 'Winter'],
   [RegionKind.Ice]: ['Endless', 'White', 'Glittering', 'Frost', 'Blue', 'Silent'],
+  [RegionKind.Marsh]: ['Drowned', 'Reed', 'Sedge', 'Black', 'Heron', 'Mist', 'Sorrow', 'Frog', 'Willow', 'Grey'],
+  [RegionKind.SaltFlat]: ['White', 'Bitter', 'Glass', 'Dead', 'Shimmering', 'Bone', 'Salt'],
 };
 
 /** Name shapes per kind: `{A}` is the adjective (or a made-up word). */
@@ -38,6 +40,8 @@ const FORMS: Record<RegionKind, string[]> = {
   [RegionKind.Plains]: ['the {A} Plains', 'the {A} Fields', 'the {A} Moor', 'the {A} Steppe'],
   [RegionKind.Tundra]: ['the {A} Barrens', 'the {A} Tundra'],
   [RegionKind.Ice]: ['the {A} Ice', 'the {A} Glacier'],
+  [RegionKind.Marsh]: ['the {A} Fen', 'the {A} Marsh', '{A}mire', 'the {A} Mere'],
+  [RegionKind.SaltFlat]: ['the {A} Pan', 'the {A} Flats', 'the {A} Salt'],
 };
 
 /** For dwarves and elves: their word plus a plain English kind, as maps translate. */
@@ -52,6 +56,8 @@ const NOUN: Record<RegionKind, string> = {
   [RegionKind.Plains]: 'Plains',
   [RegionKind.Tundra]: 'Barrens',
   [RegionKind.Ice]: 'Ice',
+  [RegionKind.Marsh]: 'Marsh',
+  [RegionKind.SaltFlat]: 'Flats',
 };
 
 /** Smallest region worth a name, in cells, per kind group. */

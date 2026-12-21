@@ -1,18 +1,27 @@
 import { buildBiomes } from './biomes/biomes';
 import { buildClimate } from './climate/climate';
-import { buildElevation } from './elevation/elevation';
+import { buildBasins, buildElevation } from './elevation/elevation';
 import { runHistory } from './history/sim';
 import type { Intervention } from './history/types';
 import { buildMesh } from './mesh/mesh';
 import { buildPeoples } from './peoples/peoples';
 import { nameRegions } from './regions/names';
 import { buildRegions } from './regions/regions';
+import { erode } from './rivers/erosion';
 import { buildRivers } from './rivers/rivers';
+import { buildResources } from './resources/resources';
+import { buildTectonics } from './tectonics/tectonics';
 import { Rng } from './rng';
 import { GENERATOR_VERSION, normaliseSettings, type Settings } from './settings';
 import type { World } from './world';
 
-export type StageId = 'mesh' | 'elevation' | 'climate' | 'rivers' | 'biomes' | 'regions' | 'peoples' | 'history' | 'names';
+export type StageId =
+  | 'mesh'
+  | 'tectonics'
+  | 'elevation'
+  | 'erosion'
+  | 'resources'
+  | 'climate' | 'rivers' | 'biomes' | 'regions' | 'peoples' | 'history' | 'names';
 
 export type ProgressFn = (stage: StageId, done: boolean) => void;
 
@@ -41,12 +50,22 @@ export function generateWorld(
   };
 
   const mesh = time('mesh', () => buildMesh(settings, land.fork('mesh')));
-  const elevation = time('elevation', () => buildElevation(mesh, settings, land.fork('elevation')));
+  const tectonics = time('tectonics', () => buildTectonics(mesh, settings, land.fork('tectonics')));
+  const raw = time('elevation', () => buildElevation(mesh, settings, tectonics, land.fork('elevation')));
+  // A first climate on the raw land drives erosion and decides which basins hold water;
+  // the final climate is then worked out once more on the finished ground.
+  const elevation = time('erosion', () => {
+    const first = buildClimate(mesh, raw, settings);
+    return buildBasins(mesh, erode(mesh, raw, first), first);
+  });
   const climate = time('climate', () => buildClimate(mesh, elevation, settings));
   const rivers = time('rivers', () => buildRivers(mesh, elevation, climate));
-  const biome = time('biomes', () => buildBiomes(mesh, elevation, climate));
+  const biome = time('biomes', () => buildBiomes(mesh, elevation, climate, rivers.flow));
+  const resources = time('resources', () =>
+    buildResources({ mesh, elevation, climate, rivers, biome, tectonics }, land.fork('resources')),
+  );
   const regions = time('regions', () => buildRegions({ mesh, elevation, biome }));
-  const geo = { mesh, elevation, climate, rivers, biome };
+  const geo = { mesh, tectonics, elevation, climate, rivers, biome, resources };
   const peoples = time('peoples', () => buildPeoples(geo, story.fork('peoples')));
   const history = time('history', () =>
     runHistory({ ...geo, peoples }, settings.historyYears, story.fork('history'), interventions),

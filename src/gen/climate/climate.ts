@@ -3,8 +3,10 @@ import type { Mesh } from '../mesh/mesh';
 import { KM_PER_DEGREE, type Settings } from '../settings';
 
 /**
- * Stage 4 for M1: three lookups and one sweep (DESIGN.md §4.4).
- * One wind direction (west to east) for now; wind bands come in M3.
+ * Stage 4: three lookups and one ordered sweep (DESIGN.md §4.4).
+ * Three wind bands by latitude: trade winds blow west below 30°, westerlies
+ * blow east from 30° to 60°, polar easterlies blow west above 60°. Each
+ * band is swept once in its downwind order; nothing iterates to settle.
  */
 export interface Climate {
   /** Latitude in degrees, per cell. */
@@ -13,6 +15,16 @@ export interface Climate {
   temperature: Float32Array;
   /** Annual rainfall, mm. */
   rainfall: Float32Array;
+  /** Moisture the air carried on leaving the cell, 0..1 (debug layer). */
+  humidity: Float32Array;
+  /** Wind direction per cell: +1 blows east, -1 blows west (debug layer). */
+  wind: Int8Array;
+}
+
+/** Wind direction by latitude: +1 east (westerlies), -1 west (trades, polar easterlies). */
+export function windAt(lat: number): 1 | -1 {
+  const a = Math.abs(lat);
+  return a >= 30 && a < 60 ? 1 : -1;
 }
 
 /** Height of the highest peak, km. Land elevation e maps onto e² × PEAK_KM, so most land is low. */
@@ -37,31 +49,40 @@ export function buildClimate(mesh: Mesh, elev: Elevation, settings: Settings): C
   const latitude = new Float32Array(n);
   const temperature = new Float32Array(n);
   const rainfall = new Float32Array(n);
+  const humidity = new Float32Array(n);
+  const wind = new Int8Array(n);
 
   for (let i = 0; i < n; i++) {
     const lat = settings.latitudeTop - mesh.y[i]! / KM_PER_DEGREE;
     latitude[i] = lat;
+    wind[i] = windAt(lat);
     const e = Math.max(0, elev.elevation[i]!);
     const heightKm = e * e * PEAK_KM;
     temperature[i] = seaLevelTemperature(lat) - 6.5 * heightKm;
   }
 
-  // The sweep: visit cells once, from upwind (west) to downwind (east).
-  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => mesh.x[a]! - mesh.x[b]! || a - b);
-  const humidity = new Float32Array(n);
+  // The sweep: every cell once, upwind first. Sorting by x times the wind
+  // puts each band in its own downwind order; a cell only reads neighbours
+  // already visited, so air crossing from another band is simply not counted.
+  const order = Array.from({ length: n }, (_, i) => i).sort(
+    (a, b) => mesh.x[a]! * wind[a]! - mesh.x[b]! * wind[b]! || a - b,
+  );
+  const done = new Uint8Array(n);
   for (const c of order) {
-    // Take humidity from upwind neighbours, weighted by how directly upwind they are.
+    const dir = wind[c]!;
     let h = 0;
     let w = 0;
     for (let k = mesh.nbrOffset[c]!; k < mesh.nbrOffset[c + 1]!; k++) {
       const nb = mesh.nbrIndex[k]!;
-      const dx = mesh.x[c]! - mesh.x[nb]!;
+      if (!done[nb]) continue;
+      const dx = (mesh.x[c]! - mesh.x[nb]!) * dir;
       if (dx <= 0) continue;
       const dy = mesh.y[c]! - mesh.y[nb]!;
       const weight = dx / Math.hypot(dx, dy);
       h += humidity[nb]! * weight;
       w += weight;
     }
+    // Air arriving from off the map comes off the open sea.
     h = w > 0 ? h / w : 1;
 
     const wet = baseWetness(latitude[c]!);
@@ -79,12 +100,15 @@ export function buildClimate(mesh: Mesh, elev: Elevation, settings: Settings): C
         h = capacity;
       }
       // Ordinary rain everywhere, scaled by the latitude band.
-      const ordinary = h * 0.06 * (0.3 + wet);
+      const ordinary = h * 0.055 * (0.3 + wet);
       h -= ordinary * 0.8;
-      rainfall[c] = 24000 * ordinary + 3000 * orographic;
+      rainfall[c] = 30000 * ordinary + 3000 * orographic;
+      // Moist sea air keeps the land mild: a little warmer where it is humid.
+      temperature[c] = temperature[c]! + 1.5 * (h - 0.4);
     }
     humidity[c] = h;
+    done[c] = 1;
   }
 
-  return { latitude, temperature, rainfall };
+  return { latitude, temperature, rainfall, humidity, wind };
 }

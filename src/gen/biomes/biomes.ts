@@ -2,7 +2,7 @@ import type { Climate } from '../climate/climate';
 import type { Elevation } from '../elevation/elevation';
 import type { Mesh } from '../mesh/mesh';
 
-/** Stage 6 for M1: a Whittaker lookup, no overrides yet (DESIGN.md §4.6). */
+/** Stage 6: a Whittaker lookup, then overrides for height, ice, wet ground and salt (DESIGN.md §4.6). */
 export const Biome = {
   Ocean: 0,
   Ice: 1,
@@ -19,6 +19,14 @@ export const Biome = {
   TropicalSeasonalForest: 12,
   TropicalRainforest: 13,
   Lake: 14,
+  /** Above the tree line: bare rock, scree and meadow. */
+  Alpine: 15,
+  /** Permanent ice on high, cold peaks. */
+  Glacier: 16,
+  /** Flat, wet, low ground along big rivers and lake shores. */
+  Marsh: 17,
+  /** A dry lake bed. */
+  SaltFlat: 18,
 } as const;
 export type Biome = (typeof Biome)[keyof typeof Biome];
 
@@ -49,6 +57,10 @@ export const BIOME_INFO: Record<Biome, BiomeInfo> = {
   [Biome.TropicalSeasonalForest]: { name: 'seasonal forest', food: 0.6, timber: 0.9, game: 0.8, travel: 1.8, forest: true },
   [Biome.TropicalRainforest]: { name: 'jungle', food: 0.4, timber: 1, game: 0.7, travel: 2.4, forest: true },
   [Biome.Lake]: { name: 'lake', food: 0, timber: 0, game: 0, travel: 9, forest: false },
+  [Biome.Alpine]: { name: 'alpine', food: 0.1, timber: 0.05, game: 0.3, travel: 2.6, forest: false },
+  [Biome.Glacier]: { name: 'glacier', food: 0, timber: 0, game: 0.02, travel: 5, forest: false },
+  [Biome.Marsh]: { name: 'marsh', food: 0.35, timber: 0.2, game: 0.6, travel: 2.6, forest: false },
+  [Biome.SaltFlat]: { name: 'salt flat', food: 0, timber: 0, game: 0.02, travel: 1.3, forest: false },
 };
 
 /** Temperature bands (°C) and rain bands (mm) of the Whittaker table. */
@@ -79,7 +91,10 @@ export function whittaker(temperature: number, rainfallMm: number): Biome {
   return TABLE[tempBand(temperature)]![rainBand(rainfallMm)]!;
 }
 
-export function buildBiomes(mesh: Mesh, elev: Elevation, climate: Climate): Uint8Array {
+/** Land above this elevation (about 2.6 km) is above the tree line. */
+export const TREE_LINE = 0.76;
+
+export function buildBiomes(mesh: Mesh, elev: Elevation, climate: Climate, flow?: Float32Array): Uint8Array {
   const n = mesh.count;
   // Water connected to the map edge is sea; any other water is a lake.
   const sea = new Uint8Array(n);
@@ -106,5 +121,35 @@ export function buildBiomes(mesh: Mesh, elev: Elevation, climate: Climate): Uint
     if (elev.water[i]) biome[i] = sea[i] ? Biome.Ocean : Biome.Lake;
     else biome[i] = whittaker(climate.temperature[i]!, climate.rainfall[i]!);
   }
+
+  // Overrides, one pass each.
+  let bigFlow = Infinity;
+  if (flow) {
+    const flows: number[] = [];
+    for (let i = 0; i < n; i++) if (!elev.water[i]) flows.push(flow[i]!);
+    flows.sort((a, b) => a - b);
+    bigFlow = flows[Math.floor(flows.length * 0.97)] ?? Infinity;
+  }
+  for (let i = 0; i < n; i++) {
+    if (elev.water[i]) continue;
+    const e = elev.elevation[i]!;
+    const t = climate.temperature[i]!;
+    if (elev.basin[i] === 2) biome[i] = Biome.SaltFlat;
+    else if (e > 0.86 && t < -7) biome[i] = Biome.Glacier;
+    else if (e > TREE_LINE && biome[i] !== Biome.Ice) biome[i] = Biome.Alpine;
+    else if (e < 0.15 && t > -2 && climate.rainfall[i]! > 500 && isWetLowland(mesh, elev, i, flow, bigFlow)) biome[i] = Biome.Marsh;
+  }
   return biome;
+}
+
+/** Low ground on a big river or touching a lake, with flat neighbours. */
+function isWetLowland(mesh: Mesh, elev: Elevation, c: number, flow: Float32Array | undefined, bigFlow: number): boolean {
+  let byLake = false;
+  let flat = true;
+  for (let k = mesh.nbrOffset[c]!; k < mesh.nbrOffset[c + 1]!; k++) {
+    const nb = mesh.nbrIndex[k]!;
+    if (elev.basin[nb] === 1) byLake = true;
+    if (Math.abs(elev.elevation[nb]! - elev.elevation[c]!) > 0.04 && !elev.water[nb]) flat = false;
+  }
+  return flat && (byLake || (flow !== undefined && flow[c]! >= bigFlow));
 }
