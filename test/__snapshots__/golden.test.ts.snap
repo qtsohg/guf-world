@@ -3,14 +3,14 @@
 exports[`golden seeds (generator v0.4.0) > seed "42" is unchanged 1`] = `
 {
   "biomes": "d58db690",
-  "climate": "7c4949aa",
-  "elevation": "9822e7d7",
+  "climate": "cf8a877c",
+  "elevation": "ca38ce0b",
   "history": "aa7d3472",
   "mesh": "eb5477bf",
   "peoples": "28c5b65f",
   "regions": "e3150069",
   "resources": "6b5a77d5",
-  "rivers": "30bcedbb",
+  "rivers": "09f41e09",
   "routes": "803ab668",
   "tectonics": "cfb32ef0",
 }
@@ -19,14 +19,14 @@ exports[`golden seeds (generator v0.4.0) > seed "42" is unchanged 1`] = `
 exports[`golden seeds (generator v0.4.0) > seed "deepford" is unchanged 1`] = `
 {
   "biomes": "3caae35a",
-  "climate": "283a3646",
-  "elevation": "036ec08a",
+  "climate": "373d8b72",
+  "elevation": "a38cfc96",
   "history": "7cfdf8e4",
   "mesh": "d8e72afa",
   "peoples": "f459bc4d",
   "regions": "4076121f",
   "resources": "8c29bfae",
-  "rivers": "7aa961b0",
+  "rivers": "fa485c92",
   "routes": "622a984e",
   "tectonics": "ee3b0e54",
 }
@@ -35,14 +35,14 @@ exports[`golden seeds (generator v0.4.0) > seed "deepford" is unchanged 1`] = `
 exports[`golden seeds (generator v0.4.0) > seed "ironspine" is unchanged 1`] = `
 {
   "biomes": "e0975a2f",
-  "climate": "f6ecd4c7",
-  "elevation": "bd80172d",
+  "climate": "7e31cee0",
+  "elevation": "7e411d81",
   "history": "100f0863",
   "mesh": "729b3c08",
   "peoples": "33ba01f1",
   "regions": "7e067c63",
   "resources": "f52b9593",
-  "rivers": "d0253eb9",
+  "rivers": "20f983f2",
   "routes": "765a7521",
   "tectonics": "24276321",
 }

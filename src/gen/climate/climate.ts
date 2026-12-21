@@ -74,7 +74,8 @@ export function buildClimate(mesh: Mesh, elev: Elevation, settings: Settings): C
     let w = 0;
     for (let k = mesh.nbrOffset[c]!; k < mesh.nbrOffset[c + 1]!; k++) {
       const nb = mesh.nbrIndex[k]!;
-      if (!done[nb]) continue;
+      // Only air from the same band: across a band edge the winds blow apart.
+      if (!done[nb] || wind[nb] !== dir) continue;
       const dx = (mesh.x[c]! - mesh.x[nb]!) * dir;
       if (dx <= 0) continue;
       const dy = mesh.y[c]! - mesh.y[nb]!;
