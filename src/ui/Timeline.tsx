@@ -1,0 +1,126 @@
+import { useEffect, useRef, useState } from 'react';
+import type { WorldApi } from '../gen/api';
+
+interface Props {
+  api: WorldApi;
+  year: number;
+  onYear: (year: number) => void;
+  /** Advance one year (playback). */
+  onStep: () => void;
+}
+
+/** Event spikes sized by importance, a draggable playhead, and a play button. */
+export function Timeline({ api, year, onYear, onStep }: Props) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const dragging = useRef(false);
+  const last = api.years - 1;
+
+  useEffect(() => {
+    const ro = new ResizeObserver(([e]) => setWidth(Math.floor(e!.contentRect.width)));
+    ro.observe(wrap.current!);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return;
+    const id = setInterval(onStep, 80);
+    return () => clearInterval(id);
+  }, [playing, onStep]);
+
+  useEffect(() => {
+    if (playing && year >= last) setPlaying(false);
+  }, [playing, year, last]);
+
+  const H = 64;
+  const PAD = 12;
+  const xOf = (y: number) => PAD + ((width - 2 * PAD) * y) / Math.max(1, last);
+  const yearOf = (px: number) => Math.round(Math.max(0, Math.min(last, ((px - PAD) / Math.max(1, width - 2 * PAD)) * last)));
+
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c || !width) return;
+    const dpr = window.devicePixelRatio || 1;
+    c.width = width * dpr;
+    c.height = H * dpr;
+    c.style.width = `${width}px`;
+    c.style.height = `${H}px`;
+    const ctx = c.getContext('2d')!;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, H);
+
+    // Wars as bands under the spikes.
+    const base = H - 18;
+    for (let y = 0; y <= last; y++) {
+      const wars = api.warsAt(y).length;
+      if (!wars) continue;
+      ctx.fillStyle = `rgba(160, 50, 40, ${Math.min(0.45, 0.15 * wars)})`;
+      ctx.fillRect(xOf(y) - 1, base - 4, Math.max(2, xOf(1) - xOf(0) + 1), 4);
+    }
+    const spikes = api.timelineSpikes();
+    ctx.strokeStyle = '#4a3a24';
+    for (let y = 0; y <= last; y++) {
+      const v = spikes[y]!;
+      if (v < 0.05) continue;
+      ctx.lineWidth = v > 0.6 ? 2 : 1;
+      ctx.beginPath();
+      ctx.moveTo(xOf(y), base);
+      ctx.lineTo(xOf(y), base - 4 - 36 * v ** 1.3);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#8a7a5a';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(PAD, base);
+    ctx.lineTo(width - PAD, base);
+    ctx.stroke();
+    ctx.fillStyle = '#6a5a40';
+    ctx.font = '10px Georgia, serif';
+    ctx.textBaseline = 'top';
+    for (let y = 0; y <= last; y += 50) {
+      ctx.fillText(String(y), xOf(y) - 6, base + 4);
+    }
+    // Playhead.
+    ctx.strokeStyle = '#c9302c';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(xOf(year), 2);
+    ctx.lineTo(xOf(year), base + 2);
+    ctx.stroke();
+  }, [api, width, year, last]);
+
+  const fromEvent = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    onYear(yearOf(e.clientX - rect.left));
+  };
+
+  return (
+    <div className="timeline">
+      <button className="play" onClick={() => (year >= last ? (onYear(0), setPlaying(true)) : setPlaying(!playing))} title="Play history">
+        {playing ? '❚❚' : '▶'}
+      </button>
+      <div className="year-readout">
+        <span>Year</span>
+        <strong>{year}</strong>
+      </div>
+      <div ref={wrap} className="timeline-canvas">
+        <canvas
+          ref={canvas}
+          onPointerDown={(e) => {
+            dragging.current = true;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setPlaying(false);
+            fromEvent(e);
+          }}
+          onPointerMove={(e) => dragging.current && fromEvent(e)}
+          onPointerUp={() => (dragging.current = false)}
+        />
+      </div>
+      <button className="now" onClick={() => onYear(last)} title="Jump to the present">
+        Now
+      </button>
+    </div>
+  );
+}

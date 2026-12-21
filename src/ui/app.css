@@ -9,24 +9,55 @@
 }
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; }
-.app { display: grid; grid-template-rows: auto 1fr auto; height: 100%; }
+.app { display: grid; grid-template-rows: auto 1fr auto auto; height: 100%; }
 .bar {
   display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap;
-  padding: 0.6rem 1rem; background: #2f2618; color: #f3e9d2;
+  padding: 0.5rem 1rem; background: #2f2618; color: #f3e9d2;
 }
-.bar h1 { margin: 0; font-size: 1.25rem; letter-spacing: 0.12em; text-transform: uppercase; font-weight: normal; }
+.bar h1 { margin: 0; font-size: 1.2rem; letter-spacing: 0.12em; text-transform: uppercase; font-weight: normal; }
 .seed { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .seed label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; }
-.seed input, .seed select, .seed button {
-  font: inherit; font-size: 0.9rem; padding: 0.25rem 0.5rem;
+.seed input, .seed select, .seed button, .timeline button {
+  font: inherit; font-size: 0.85rem; padding: 0.22rem 0.5rem;
   border: 1px solid #806a48; border-radius: 3px; background: #f3e9d2; color: var(--ink);
 }
-.seed input { width: 11rem; }
-.seed button { cursor: pointer; background: #c9a86a; }
-.seed button:hover { background: #dcbf85; }
+.seed input { width: 10rem; }
+.seed button, .timeline button { cursor: pointer; background: #c9a86a; }
+.seed button:hover, .timeline button:hover { background: #dcbf85; }
 .status { margin-left: auto; font-size: 0.85rem; opacity: 0.85; display: flex; gap: 0.75rem; }
 .version { opacity: 0.6; }
-.map { min-height: 0; padding: 0.5rem; }
+.body { display: grid; grid-template-columns: 1fr 360px; min-height: 0; }
+.map { min-height: 0; min-width: 0; padding: 0.4rem; }
 .canvas-wrap { width: 100%; height: 100%; }
-.canvas-wrap canvas { display: block; cursor: crosshair; }
-.info { padding: 0.4rem 1rem; font-size: 0.85rem; color: var(--muted); background: var(--paper); border-top: 1px solid #c8b891; }
+.canvas-wrap canvas { display: block; }
+.side { overflow-y: auto; background: var(--paper); border-left: 1px solid #c8b891; }
+.panel { padding: 0.8rem 1rem 1.5rem; font-size: 0.9rem; line-height: 1.4; }
+.panel h2 { margin: 0.2rem 0 0.3rem; font-size: 1.4rem; font-weight: normal; letter-spacing: 0.02em; }
+.panel h3 { margin: 1.1rem 0 0.4rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--accent); }
+.muted { color: var(--muted); }
+.meaning { margin: 0; font-style: italic; color: var(--muted); }
+.hint { margin-top: 1.5rem; font-size: 0.8rem; color: var(--muted); font-style: italic; }
+ul.events, ul.plain { list-style: none; padding: 0; margin: 0; }
+ul.plain li { margin: 0.2rem 0; }
+.event { display: grid; grid-template-columns: 2.8rem 1fr; gap: 0.3rem; padding: 0.3rem 0.2rem; border-bottom: 1px dotted #d3c6a6; }
+.event:hover { background: #f7f0de; }
+.event.imp-high .event-text { font-weight: bold; }
+.event.imp-low .event-text { color: var(--muted); }
+.year-link, .link, .back {
+  font: inherit; border: none; background: none; padding: 0; cursor: pointer; color: var(--accent); text-decoration: underline dotted;
+}
+.year-link { text-align: right; padding-right: 0.3rem; }
+.link { margin-left: 0.4rem; font-size: 0.8rem; }
+.back { font-size: 0.85rem; text-decoration: none; }
+.realm { border-bottom: 2px solid; padding-bottom: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.3rem 0 0; }
+.chip { font-size: 0.75rem; padding: 0.05rem 0.45rem; border: 1px solid #b9a679; border-radius: 99px; background: #f7f0de; }
+.spark { display: block; margin-top: 0.4rem; }
+.timeline { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0.8rem; background: #e6dbc1; border-top: 1px solid #c8b891; }
+.timeline-canvas { flex: 1; min-width: 0; }
+.timeline-canvas canvas { display: block; cursor: ew-resize; }
+.year-readout { display: flex; flex-direction: column; align-items: center; min-width: 3.2rem; line-height: 1.1; }
+.year-readout span { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.year-readout strong { font-size: 1.3rem; font-weight: normal; }
+.play { width: 2.2rem; }
+.info { padding: 0.3rem 1rem; font-size: 0.82rem; color: var(--muted); background: var(--paper); border-top: 1px solid #c8b891; min-height: 1.7rem; }

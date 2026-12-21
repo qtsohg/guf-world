@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { worldApi, type WorldApi } from '../gen/api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { worldApi, type SettlementState, type WorldApi } from '../gen/api';
 import { CELL_OPTIONS, type Settings } from '../gen/settings';
 import { generator } from '../worker/client';
-import { MeshCanvas } from './MeshCanvas';
-import { hashFromSettings, settingsFromHash } from './url';
+import { MapView } from './MapView';
+import { TownPanel, YearPanel } from './Panels';
+import { Timeline } from './Timeline';
+import { hashFromState, stateFromHash } from './url';
 
 const WORDS = ['ash', 'iron', 'thorn', 'mire', 'gold', 'wyrm', 'frost', 'ember', 'deep', 'vale'];
 
@@ -14,52 +16,69 @@ function randomSeed(): string {
 }
 
 export function App() {
-  const [settings, setSettings] = useState<Settings>(() => settingsFromHash(location.hash));
-  const [seedDraft, setSeedDraft] = useState(settings.seed);
+  const initial = useMemo(() => stateFromHash(location.hash), []);
+  const [settings, setSettings] = useState<Settings>(initial.settings);
+  const [seedDraft, setSeedDraft] = useState(initial.settings.seed);
   const [api, setApi] = useState<WorldApi | null>(null);
   const [busy, setBusy] = useState(false);
   const [totalMs, setTotalMs] = useState(0);
-  const [hover, setHover] = useState<number | null>(null);
+  const [year, setYear] = useState<number>(initial.year ?? -1);
+  const [town, setTown] = useState<number | null>(initial.town);
+  const [focusCell, setFocusCell] = useState<number | null>(null);
+  const [hover, setHover] = useState<{ cell: number | null; town: SettlementState | null }>({ cell: null, town: null });
   const request = useRef(0);
 
-  // Generate whenever settings change; keep the URL in step so it can be shared.
+  // Generate whenever settings change.
   useEffect(() => {
     const id = ++request.current;
-    const hash = hashFromSettings(settings);
-    if (location.hash !== hash) history.replaceState(null, '', hash);
     setBusy(true);
     const t0 = performance.now();
     generator()
       .generate(settings)
       .then((world) => {
         if (id !== request.current) return;
-        setApi(worldApi(world));
+        const a = worldApi(world);
+        setApi(a);
         setTotalMs(performance.now() - t0);
-        setHover(null);
+        setYear((y) => (y < 0 || y >= a.years ? a.years - 1 : y));
+        setTown((t) => (t !== null && t < a.summary().settlements ? t : null));
       })
       .finally(() => {
         if (id === request.current) setBusy(false);
       });
   }, [settings]);
 
-  // Back/forward and hand-edited hashes.
+  // Keep the URL shareable.
   useEffect(() => {
-    const onHash = () => {
-      const s = settingsFromHash(location.hash);
-      setSettings(s);
-      setSeedDraft(s.seed);
-    };
-    addEventListener('hashchange', onHash);
-    return () => removeEventListener('hashchange', onHash);
-  }, []);
+    if (!api) return;
+    const hash = hashFromState({ settings, year, town });
+    if (location.hash !== hash) history.replaceState(null, '', hash);
+  }, [api, settings, year, town]);
 
   const applySeed = useCallback((seed: string) => {
     const trimmed = seed.trim() || '42';
     setSeedDraft(trimmed);
-    setSettings((s) => ({ ...s, seed: trimmed }));
+    setTown(null);
+    setYear(-1);
+    setSettings((s) => ({ ...s, seed: trimmed, historySeed: '' }));
   }, []);
 
-  const summary = api?.summary();
+  const step = useCallback(() => setYear((y) => (api ? Math.min(api.years - 1, y + 1) : y)), [api]);
+
+  // Arrow keys step through the years.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!api || (e.target as HTMLElement).tagName === 'INPUT') return;
+      if (e.key === 'ArrowRight') setYear((y) => Math.min(api.years - 1, y + (e.shiftKey ? 10 : 1)));
+      if (e.key === 'ArrowLeft') setYear((y) => Math.max(0, y - (e.shiftKey ? 10 : 1)));
+      if (e.key === 'Escape') setTown(null);
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [api]);
+
+  const shownYear = api ? Math.max(0, Math.min(api.years - 1, year)) : 0;
+  const page = api && town !== null ? api.settlementPage(town, shownYear) : null;
 
   return (
     <div className="app">
@@ -80,12 +99,19 @@ export function App() {
           <button type="button" onClick={() => applySeed(randomSeed())}>
             Random
           </button>
+          <button
+            type="button"
+            title="Same land, new history"
+            onClick={() => {
+              setTown(null);
+              setSettings((s) => ({ ...s, historySeed: randomSeed() }));
+            }}
+          >
+            Re-roll history
+          </button>
           <label>
             Cells
-            <select
-              value={settings.cells}
-              onChange={(e) => setSettings((s) => ({ ...s, cells: Number(e.target.value) }))}
-            >
+            <select value={settings.cells} onChange={(e) => setSettings((s) => ({ ...s, cells: Number(e.target.value) }))}>
               {CELL_OPTIONS.map((c) => (
                 <option key={c} value={c}>
                   {c / 1000}k
@@ -95,30 +121,59 @@ export function App() {
           </label>
         </form>
         <div className="status">
-          {busy ? 'Generating…' : summary ? `${summary.cells.toLocaleString()} cells · ${totalMs.toFixed(0)} ms` : ''}
-          {summary && <span className="version">v{summary.version}</span>}
+          {busy ? 'Generating…' : api ? `${api.summary().settlements} settlements · ${totalMs.toFixed(0)} ms` : ''}
+          {api && <span className="version">v{api.version}</span>}
         </div>
       </header>
-      <main className="map">
-        {api && <MeshCanvas api={api} hover={hover} onHover={setHover} />}
+
+      <main className="body">
+        <section className="map">
+          {api && (
+            <MapView
+              api={api}
+              year={shownYear}
+              selected={town}
+              focusCell={focusCell}
+              onSelect={(id) => setTown(id)}
+              onHover={(cell, t) => setHover({ cell, town: t })}
+            />
+          )}
+        </section>
+        <aside className="side">
+          {api &&
+            (page ? (
+              <TownPanel
+                api={api}
+                page={page}
+                onBack={() => setTown(null)}
+                onYear={setYear}
+                onTown={setTown}
+                onFocus={setFocusCell}
+              />
+            ) : (
+              <YearPanel api={api} year={shownYear} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
+            ))}
+        </aside>
       </main>
-      <footer className="info">
-        {api && hover !== null ? (
-          <CellInfo api={api} cell={hover} />
-        ) : (
-          <span>Milestone 0: the Voronoi mesh. Hover a cell to see its neighbours. Change the seed and the world changes.</span>
-        )}
-      </footer>
+
+      {api && <Timeline api={api} year={shownYear} onYear={setYear} onStep={step} />}
+
+      <footer className="info">{api && <HoverInfo api={api} year={shownYear} cell={hover.cell} town={hover.town} />}</footer>
     </div>
   );
 }
 
-function CellInfo({ api, cell }: { api: WorldApi; cell: number }) {
-  const [x, y] = api.cellCenter(cell);
+function HoverInfo({ api, year, cell, town }: { api: WorldApi; year: number; cell: number | null; town: SettlementState | null }) {
+  if (cell === null) return <span>Drag the timeline to travel through history. Arrow keys step a year (Shift for ten).</span>;
+  const c = api.cell(cell);
+  const owner = api.territoryAt(year)[cell]!;
+  const realm = owner >= 0 ? api.realms()[owner]!.name : null;
   return (
     <span>
-      Cell {cell} · at {x.toFixed(0)}, {y.toFixed(0)} km · {api.cellArea(cell).toFixed(0)} km² ·{' '}
-      {api.neighbours(cell).length} neighbours{api.isEdgeCell(cell) ? ' · map edge' : ''}
+      {town && <strong>{town.name} · </strong>}
+      {c.water ? c.biome : `${c.biome}, ${c.heightM.toLocaleString('en-GB')} m, ${c.temperatureC} °C, ${c.rainfallMm} mm rain`}
+      {c.river && ' · river'}
+      {realm && ` · ${realm}`}
     </span>
   );
 }
