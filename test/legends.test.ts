@@ -70,6 +70,16 @@ describe.each(worlds.map((w) => [w.settings.seed, w] as const))('world %s', (_se
     }
   });
 
+  it('answers for a treasure in any year, even before it was made', () => {
+    for (const w of worlds) {
+      const api = worldApi(w);
+      for (const a of w.history.artifacts) {
+        if (a.made > 0) expect(api.artifact(a.id, a.made - 1).where).toMatch(/^not yet made/);
+        expect(api.artifact(a.id, a.made).lost).toBe(false);
+      }
+    }
+  });
+
   it('gives every temple a faith, and every schism a parent and a new name', () => {
     for (const s of h.settlements) for (const t of s.temple) expect(h.faiths[t.faith]).toBeDefined();
     for (const f of h.faiths) if (f.parent >= 0) expect(h.faiths[f.parent]!.founded).toBeLessThanOrEqual(f.founded);

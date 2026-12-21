@@ -639,8 +639,9 @@ export function worldApi(world: World): WorldApi {
   };
   const artifactView = (id: number, year = h.years - 1): ArtifactView => {
     const a = h.artifacts[id]!;
-    const hd = holderAt(id, year)!;
+    const hd = holderAt(id, year);
     let where = '';
+    if (!hd) return { id, name: a.name, kind: a.kind, made: a.made, maker: figureView(a.maker), where: `not yet made (made in ${a.made})`, lost: false, event: view(h.events[a.event]!) };
     if (hd.kind === 'realm') where = `held by the ${h.realms[hd.id]!.name}`;
     else if (hd.kind === 'beast') where = `in the hoard of ${h.beasts[hd.id]!.name}`;
     else if (hd.kind === 'lair') where = `lost in the lair of ${h.beasts[hd.id]!.name}`;

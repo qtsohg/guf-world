@@ -127,7 +127,7 @@ function nameEra(t: Turn, inside: HistEvent[], events: HistEvent[], length: numb
   }
   const [topTaker, topCount] = [...takers.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0] ?? ['', 0];
   // The same realm still rising is not a new age of its rise.
-  const rising = topCount >= 5 && topCount >= taken * 0.5 && !previous.endsWith(short(topTaker)) && !previous.includes(`${short(topTaker)} Ascendancy`);
+  const rising = topCount >= 5 && topCount >= taken * 0.5 && !previous.endsWith(`Rise of ${short(topTaker)}`) && !previous.endsWith(`${short(topTaker)} Ascendancy`);
 
   if (first) {
     if (rising) return { mood: 'rise', name: `the Rise of ${short(topTaker)}` };

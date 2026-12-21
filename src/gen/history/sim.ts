@@ -1151,8 +1151,11 @@ export function runHistory(
   }
 
   function makeArtifact(year: number, r: Rng): void {
-    const star = year - lastStar.year <= 30 && lastStar.cell >= 0;
-    const towns = living().filter((s) => tierOf(pop[s.id]!) >= 1 && (!star || dist(s.cell, lastStar.cell) < 700));
+    const all = living().filter((s) => tierOf(pop[s.id]!) >= 1);
+    const near = lastStar.cell >= 0 && year - lastStar.year <= 30 ? all.filter((s) => dist(s.cell, lastStar.cell) < 700) : [];
+    // A star that fell far from every town leaves the smiths to ordinary metal.
+    const star = near.length > 0;
+    const towns = star ? near : all;
     if (!towns.length) return;
     // Dwarves are the great smiths, so their towns are picked more often.
     const pool = towns.flatMap((s) => (cultures[s.culture]!.race === 'dwarf' ? [s, s, s] : [s]));
