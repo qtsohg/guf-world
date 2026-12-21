@@ -1,0 +1,9 @@
+{
+  "//": "For editors. `npm run typecheck` checks each part with its own libs.",
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.gen.json" },
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" }
+  ]
+}

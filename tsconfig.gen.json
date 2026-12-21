@@ -1,0 +1,9 @@
+{
+  "//": "src/gen must run in a Web Worker and in Node: no DOM lib, on purpose.",
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "include": ["src/gen/**/*.ts", "src/gen-env.d.ts"]
+}
