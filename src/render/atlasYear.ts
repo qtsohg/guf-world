@@ -1,0 +1,648 @@
+import { RegionKind, type SettlementState, type WorldApi } from '../gen/api';
+import { INK, PAPER, hexA, screenTransform, strokePx, worldTransform } from './atlas';
+import { chainSegments, geometry, smoothLine } from './geometry';
+import { realmColour } from './palette';
+import type { View } from './view';
+
+/**
+ * The parts of the Atlas map that change with the year: realm tints and
+ * borders, roads and sea routes, battlefields, settlements and all labels,
+ * plus selection and the frame, compass and scale bar.
+ */
+export interface AtlasOverlay {
+  year: number;
+  selected: number | null;
+  focusCell: number | null;
+  hoverRegion: number | null;
+  selectedRegion: number | null;
+  /** View scale over the whole-map scale: 1 shows everything, more is zoomed in. */
+  zoom: number;
+}
+
+const BRICK = '#a3402c';
+
+const tintCache = new WeakMap<Int16Array, HTMLCanvasElement>();
+const borderCache = new WeakMap<Int16Array, Path2D>();
+
+function realmTint(api: WorldApi, owner: Int16Array): HTMLCanvasElement {
+  const hit = tintCache.get(owner);
+  if (hit) return hit;
+  const k = 0.2;
+  const { widthKm: W, heightKm: H } = api.size;
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(W * k);
+  c.height = Math.ceil(H * k);
+  const ctx = c.getContext('2d')!;
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  ctx.lineWidth = 2 / k;
+  for (let i = 0; i < api.cellCount; i++) {
+    const o = owner[i]!;
+    if (o < 0) continue;
+    ctx.fillStyle = ctx.strokeStyle = realmColour(o);
+    const p = api.cellPolygon(i);
+    ctx.beginPath();
+    ctx.moveTo(p[0]!, p[1]!);
+    for (let j = 2; j < p.length; j += 2) ctx.lineTo(p[j]!, p[j + 1]!);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  const out = document.createElement('canvas');
+  out.width = c.width;
+  out.height = c.height;
+  const octx = out.getContext('2d')!;
+  if ('filter' in octx) octx.filter = 'blur(2px)';
+  octx.drawImage(c, 0, 0);
+  tintCache.set(owner, out);
+  return out;
+}
+
+function realmBorders(api: WorldApi, owner: Int16Array): Path2D {
+  const hit = borderCache.get(owner);
+  if (hit) return hit;
+  const g = geometry(api);
+  const L = api.layers();
+  const segs: [number, number][] = [];
+  const { v1, v2, a, b } = g.edges;
+  for (let e = 0; e < v1.length; e++) {
+    const ca = a[e]!;
+    const cb = b[e]!;
+    if (cb < 0 || L.water[ca] || L.water[cb]) continue;
+    const oa = owner[ca]!;
+    const ob = owner[cb]!;
+    if (oa === ob) continue;
+    segs.push([v1[e]!, v2[e]!]);
+  }
+  const path = new Path2D();
+  for (const chain of chainSegments(segs)) {
+    const pts = smoothLine(
+      g,
+      chain.map((v) => g.vx[v]!),
+      chain.map((v) => g.vy[v]!),
+      3,
+    );
+    path.moveTo(pts[0]!, pts[1]!);
+    for (let i = 2; i < pts.length; i += 2) path.lineTo(pts[i]!, pts[i + 1]!);
+  }
+  borderCache.set(owner, path);
+  return path;
+}
+
+/** Roads (well used), tracks (a single trade link) and sea routes for a year. */
+function routePaths(api: WorldApi, year: number) {
+  const g = geometry(api);
+  const use = new Map<number, number>();
+  const n = api.cellCount;
+  const routes = api.routesAt(year);
+  for (const r of routes) {
+    if (r.kind !== 'land') continue;
+    for (let i = 0; i + 1 < r.cells.length; i++) {
+      const u = r.cells[i]!;
+      const v = r.cells[i + 1]!;
+      const k = u < v ? u * n + v : v * n + u;
+      use.set(k, (use.get(k) ?? 0) + 1);
+    }
+  }
+  // Busy ways become roads; quieter ones tracks, shown as you zoom in.
+  const roads: [number, number][] = [];
+  const minor: [number, number][] = [];
+  const tracks: [number, number][] = [];
+  for (const [k, count] of use) (count >= 4 ? roads : count >= 2 ? minor : tracks).push([Math.floor(k / n), k % n]);
+  const toPath = (segs: [number, number][]) => {
+    const p = new Path2D();
+    for (const chain of chainSegments(segs)) {
+      const pts = smoothLine(
+        g,
+        chain.map((c) => api.cellCenter(c)[0]),
+        chain.map((c) => api.cellCenter(c)[1]),
+        2,
+        0.4,
+      );
+      p.moveTo(pts[0]!, pts[1]!);
+      for (let i = 2; i < pts.length; i += 2) p.lineTo(pts[i]!, pts[i + 1]!);
+    }
+    return p;
+  };
+  const sea = new Path2D();
+  for (const r of routes) {
+    if (r.kind !== 'sea') continue;
+    const cells = [...r.cells];
+    const pts = smoothLine(
+      g,
+      cells.map((c) => api.cellCenter(c)[0]),
+      cells.map((c) => api.cellCenter(c)[1]),
+      3,
+      0,
+    );
+    sea.moveTo(pts[0]!, pts[1]!);
+    for (let i = 2; i < pts.length; i += 2) sea.lineTo(pts[i]!, pts[i + 1]!);
+  }
+  return { roads: toPath(roads), minor: toPath(minor), tracks: toPath(tracks), sea };
+}
+
+const spaced = (s: string) => s.toUpperCase().split('').join('\u200a').replace(/\u200a \u200a/g, '\u2002');
+
+/** Short realm name for the map: "Kingdom of Fieldwall" → "Fieldwall". */
+const coreName = (name: string) => name.replace(/^(Kingdom|Realm|Clanholds) of /, '');
+
+interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export function drawAtlasYear(
+  ctx: CanvasRenderingContext2D,
+  api: WorldApi,
+  view: View,
+  overlay: AtlasOverlay,
+  cssW: number,
+  cssH: number,
+  dpr: number,
+): SettlementState[] {
+  const g = geometry(api);
+  const { widthKm: W, heightKm: H } = api.size;
+  const owner = api.territoryAt(overlay.year);
+  const year = overlay.year;
+
+  worldTransform(ctx, view, dpr);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, W, H);
+  ctx.clip();
+
+  // Realms: a faint wash of colour and a dash-dot brick border.
+  ctx.save();
+  ctx.clip(g.land);
+  ctx.globalAlpha = 0.07;
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(realmTint(api, owner), 0, 0, W, H);
+  ctx.globalAlpha = 1;
+  ctx.restore();
+  const borders = realmBorders(api, owner);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  strokePx(ctx, view, borders, 4, 'rgba(163,64,44,0.13)');
+  strokePx(ctx, view, borders, 1.5, BRICK, [7, 3, 1.5, 3]);
+
+  // Roads, tracks and sea routes.
+  const routes = routePaths(api, year);
+  strokePx(ctx, view, routes.sea, 1, 'rgba(86,115,140,0.85)', [5, 4]);
+  ctx.lineCap = 'round';
+  if (overlay.zoom >= 2) strokePx(ctx, view, routes.tracks, 1.1, 'rgba(75,63,51,0.8)', [0.1, 3]);
+  if (overlay.zoom >= 1.3) strokePx(ctx, view, routes.minor, 1.1, 'rgba(75,63,51,0.85)', [0.1, 3]);
+  else strokePx(ctx, view, routes.minor, 0.8, 'rgba(75,63,51,0.6)', [0.1, 2.5]);
+  strokePx(ctx, view, routes.roads, 1.3, 'rgba(75,63,51,0.9)');
+
+  // Hover and selected region: a gold outline.
+  for (const [id, alpha] of [
+    [overlay.hoverRegion, 0.7],
+    [overlay.selectedRegion, 1],
+  ] as const) {
+    if (id === null || id === undefined) continue;
+    // A hovered sea would just trace the coast; seas light up only when chosen.
+    const kind = api.regions()[id]?.kind;
+    if (alpha < 1 && (kind === RegionKind.Sea || kind === RegionKind.Lake)) continue;
+    const path = g.regionPath[id];
+    if (!path) continue;
+    strokePx(ctx, view, path, 5, `rgba(255,236,170,${0.6 * alpha})`);
+    strokePx(ctx, view, path, 2, `rgba(205,150,30,${alpha})`);
+  }
+  ctx.restore();
+
+  // Everything below is in screen pixels.
+  screenTransform(ctx, dpr);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(view.offsetX, view.offsetY, W * view.scale, H * view.scale);
+  ctx.clip();
+  const at = (cell: number): [number, number] => {
+    const [x, y] = api.cellCenter(cell);
+    return [view.offsetX + x * view.scale, view.offsetY + y * view.scale];
+  };
+  const visible = (x: number, y: number) => x > -20 && y > -20 && x < cssW + 20 && y < cssH + 20;
+
+  // Battlefields: crossed swords in brick red.
+  ctx.lineCap = 'round';
+  for (const b of api.battlefieldsAt(year)) {
+    if (b.cell === null) continue;
+    const [x, y] = at(b.cell);
+    if (!visible(x, y)) continue;
+    // Offset a little so the mark doesn't sit on the town it was fought for.
+    const bx = x + 9;
+    const by = y + 7;
+    ctx.strokeStyle = BRICK;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(bx - 4, by - 4);
+    ctx.lineTo(bx + 4, by + 4);
+    ctx.moveTo(bx + 4, by - 4);
+    ctx.lineTo(bx - 4, by + 4);
+    ctx.stroke();
+  }
+
+  // Settlements.
+  const list = api.settlementsAt(year);
+  const order = [...list].sort((a, b) => a.population - b.population || a.id - b.id);
+  const showVillages = overlay.zoom >= 1.8;
+  const shown = order.filter((s) => s.tier !== 'village' || showVillages || s.capital);
+  for (const s of shown) {
+    const [x, y] = at(s.cell);
+    if (!visible(x, y)) continue;
+    drawSymbol(ctx, s, x, y);
+  }
+
+  // Labels, most important first; each one claims its box.
+  const taken: Box[] = [];
+  const fits = (b: Box) => {
+    if (b.x0 < view.offsetX || b.y0 < view.offsetY || b.x1 > view.offsetX + W * view.scale || b.y1 > view.offsetY + H * view.scale) return false;
+    for (const t of taken) if (b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0) return false;
+    return true;
+  };
+
+  const label = (
+    text: string,
+    x: number,
+    y: number,
+    font: string,
+    colour: string,
+    opts: { angle?: number; align?: CanvasTextAlign; halo?: number; force?: boolean } = {},
+  ): boolean => {
+    ctx.font = font;
+    const w = ctx.measureText(text).width;
+    const hgt = parseFloat(/(\d+(\.\d+)?)px/.exec(font)![1]!) * 1.1;
+    const angle = opts.angle ?? 0;
+    const align = opts.align ?? 'center';
+    const ax = align === 'left' ? 0 : -w / 2;
+    // Box of the rotated text.
+    const cos = Math.abs(Math.cos(angle));
+    const sin = Math.abs(Math.sin(angle));
+    const bw = w * cos + hgt * sin;
+    const bh = w * sin + hgt * cos;
+    const cx = x + (ax + w / 2) * Math.cos(angle);
+    const cy = y + (ax + w / 2) * Math.sin(angle);
+    const box = { x0: cx - bw / 2, y0: cy - bh / 2, x1: cx + bw / 2, y1: cy + bh / 2 };
+    if (!opts.force && !fits(box)) return false;
+    taken.push(box);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = opts.halo ?? 3;
+    ctx.strokeStyle = 'rgba(246,239,220,0.8)';
+    ctx.strokeText(text, 0, 0);
+    ctx.fillStyle = colour;
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+    return true;
+  };
+
+  const serif = "Georgia, 'Palatino Linotype', 'Book Antiqua', serif";
+
+  // The compass and scale bar are furniture: keep labels off them.
+  {
+    const vx1 = Math.min(view.offsetX + W * view.scale, cssW);
+    const vy0 = Math.max(view.offsetY, 0);
+    const vx0 = Math.max(view.offsetX, 0);
+    const vy1 = Math.min(view.offsetY + H * view.scale, cssH);
+    taken.push({ x0: vx1 - 82, y0: vy0 + 10, x1: vx1 - 10, y1: vy0 + 90 });
+    taken.push({ x0: vx0 + 8, y0: vy1 - 44, x1: vx0 + 200, y1: vy1 - 6 });
+    // The zoom buttons sit over the top-left corner of the canvas.
+    taken.push({ x0: 0, y0: 0, x1: 64, y1: 130 });
+  }
+
+  // Capitals' names come first: a realm label must never hide its seat.
+  const capitalFont = `bold 13px ${serif}`;
+  const placeName = (s: SettlementState, font: string, colour: string, off: number) => {
+    const [x, y] = at(s.cell);
+    if (!visible(x, y)) return;
+    if (!label(s.name, x + off, y, font, colour, { align: 'left' })) {
+      ctx.font = font;
+      label(s.name, x - off - ctx.measureText(s.name).width, y, font, colour, { align: 'left' });
+    }
+  };
+  for (const s of shown) {
+    if (!s.capital && s.tier !== 'city') continue;
+    const [x, y] = at(s.cell);
+    taken.push({ x0: x - 6, y0: y - 6, x1: x + 6, y1: y + 6 });
+  }
+  for (const s of list) if (s.capital) placeName(s, capitalFont, INK, 10);
+
+  // Realm names: large spaced capitals over their land.
+  const realms = api.realms();
+  const sums = new Map<number, [number, number, number]>();
+  for (let c = 0; c < api.cellCount; c++) {
+    const o = owner[c]!;
+    if (o < 0) continue;
+    const [x, y] = api.cellCenter(c);
+    const s = sums.get(o) ?? [0, 0, 0];
+    s[0] += x;
+    s[1] += y;
+    s[2]++;
+    sums.set(o, s);
+  }
+  const realmLabels = [...sums].filter(([, s]) => s[2] >= 40).sort((a, b) => b[1][2] - a[1][2] || a[0] - b[0]);
+  for (const [id, [sx, sy, count]] of realmLabels) {
+    const cx = sx / count;
+    const cy = sy / count;
+    // Nearest owned cell to the middle, so the label sits on the realm.
+    let best = -1;
+    let bestD = Infinity;
+    for (let c = 0; c < api.cellCount; c++) {
+      if (owner[c] !== id) continue;
+      const [x, y] = api.cellCenter(c);
+      const d = (x - cx) ** 2 + (y - cy) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = c;
+      }
+    }
+    const [x, y] = at(best);
+    const size = Math.max(11, Math.min(22, Math.sqrt(count * api.cellArea(best)) * view.scale * 0.09));
+    const text = spaced(coreName(realms[id]!.name));
+    if (!label(text, x, y - size, `${size}px ${serif}`, '#8a5a1c', { halo: 4 })) {
+      label(text, x, y + size * 1.4, `${size}px ${serif}`, '#8a5a1c', { halo: 4 });
+    }
+  }
+
+  // Region names: ranges along their ridge, water in blue italics.
+  const regions = api
+    .regions()
+    .filter((r) => r.name)
+    .sort((a, b) => b.areaKm2 - a.areaKm2);
+  const L = api.layers();
+  const regionLabel = (r: (typeof regions)[number]) => {
+    const lengthPx = r.lengthKm * view.scale;
+    const [x, y] = at(r.labelCell);
+    if (!visible(x, y)) return;
+    const water = r.kind === RegionKind.Sea || r.kind === RegionKind.Lake;
+    const text = r.kind === RegionKind.Lake ? r.name : spaced(r.name.replace(/^the /, 'The '));
+    const maxSize = r.kind === RegionKind.Sea ? 19 : r.kind === RegionKind.Plains ? 13 : 16;
+    const size = Math.max(9, Math.min(maxSize, (lengthPx / text.length) * 1.1));
+    let angle = 0;
+    if (r.kind === RegionKind.Mountains || r.kind === RegionKind.Hills || r.kind === RegionKind.Forest) {
+      angle = r.angle;
+      if (angle > Math.PI / 2) angle -= Math.PI;
+      if (angle < -Math.PI / 2) angle += Math.PI;
+      angle = Math.max(-1.1, Math.min(1.1, angle));
+      if (r.kind === RegionKind.Forest) angle *= 0.5;
+    }
+    const colour =
+      water ? '#2f5a8a'
+      : r.kind === RegionKind.Mountains ? '#8b2e1e'
+      : r.kind === RegionKind.Hills ? '#8a5a32'
+      : r.kind === RegionKind.Forest || r.kind === RegionKind.Jungle ? '#3f6b2c'
+      : r.kind === RegionKind.Desert || r.kind === RegionKind.Plains ? '#a0682a'
+      : '#5d6b78';
+    const style = water || r.kind === RegionKind.Plains ? 'italic ' : '';
+    // The label must lie over its own region (or open water), not spill across a coast.
+    const fitsRegion = (sz: number) => {
+      ctx.font = `${style}${sz.toFixed(1)}px ${serif}`;
+      const half = ctx.measureText(text).width / 2;
+      const [wx, wy] = api.cellCenter(r.labelCell);
+      let good = 0;
+      for (let i = 0; i <= 6; i++) {
+        const t = ((i / 6) * 2 - 1) * half;
+        const c = api.cellAt(wx + (t * Math.cos(angle)) / view.scale, wy + (t * Math.sin(angle)) / view.scale);
+        if (L.regionOf[c] === r.id || (water && L.water[c])) good++;
+      }
+      return good >= (water ? 6 : 4);
+    };
+    let sz = size;
+    for (let tries = 0; tries < 3 && !fitsRegion(sz); tries++) sz *= 0.8;
+    if (sz < 8.5 || !fitsRegion(sz)) return;
+    label(text, x, y, `${style}${sz.toFixed(1)}px ${serif}`, colour, { angle, halo: water ? 2.5 : 3 });
+  };
+  // Big regions claim their space before the towns; small ones fit in around them.
+  for (const r of regions) if (r.lengthKm * view.scale >= 150) regionLabel(r);
+  // Settlement symbols are obstacles for every label from here on.
+  for (const s of shown) {
+    const [x, y] = at(s.cell);
+    const r = s.tier === 'village' ? 2 : 6;
+    taken.push({ x0: x - r, y0: y - r, x1: x + r, y1: y + r });
+  }
+
+  // Settlement names: capitals and cities first.
+  const rank = (s: SettlementState) => (s.capital ? 4 : s.tier === 'city' ? 3 : s.tier === 'town' ? 2 : s.tier === 'ruin' ? 1 : 0);
+  const minRank = overlay.zoom >= 3 ? 0 : overlay.zoom >= 1.4 ? 1 : 3;
+  const named = shown.filter((s) => rank(s) >= minRank).sort((a, b) => rank(b) - rank(a) || b.population - a.population || a.id - b.id);
+  for (const s of named) {
+    if (s.capital) continue;
+    const font =
+      s.tier === 'city'
+        ? `bold 12px ${serif}`
+        : s.tier === 'ruin'
+          ? `italic 10.5px ${serif}`
+          : s.tier === 'town'
+            ? `12px ${serif}`
+            : `10px ${serif}`;
+    placeName(s, font, s.tier === 'ruin' ? '#5a5248' : INK, s.tier === 'city' ? 9 : 7);
+  }
+
+  for (const r of regions) if (r.lengthKm * view.scale >= 55 && r.lengthKm * view.scale < 150) regionLabel(r);
+
+  // Selection and focus rings.
+  const ring = (cell: number, colour: string) => {
+    const [x, y] = at(cell);
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(x, y, 11, 0, Math.PI * 2);
+    ctx.stroke();
+  };
+  if (overlay.focusCell !== null) ring(overlay.focusCell, '#c9302c');
+  if (overlay.selected !== null) {
+    const s = list.find((t) => t.id === overlay.selected);
+    if (s) ring(s.cell, '#d8a21b');
+  }
+  ctx.restore();
+
+  drawFrame(ctx, api, view, cssW, cssH);
+  // Only what is drawn can be clicked.
+  return shown;
+}
+
+/** Atlas symbols, after the style tile. */
+function drawSymbol(ctx: CanvasRenderingContext2D, s: SettlementState, x: number, y: number) {
+  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = INK;
+  if (s.tier === 'ruin') {
+    ctx.strokeStyle = '#6a6056';
+    ctx.lineWidth = 1;
+    ctx.fillStyle = 'rgba(251,247,236,0.9)';
+    ctx.beginPath();
+    ctx.rect(x - 3.2, y - 3.2, 6.4, 6.4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x - 3.2, y + 3.2);
+    ctx.lineTo(x + 3.2, y - 3.2);
+    ctx.stroke();
+    return;
+  }
+  const dwarf = s.race === 'dwarf';
+  if (s.capital) {
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(x, y, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(x, y, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    // The flag.
+    ctx.fillStyle = BRICK;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 6.5);
+    ctx.lineTo(x, y - 15);
+    ctx.lineTo(x + 6.5, y - 12.3);
+    ctx.lineTo(x, y - 9.6);
+    ctx.fill();
+    ctx.stroke();
+    return;
+  }
+  if (dwarf && s.tier === 'city') {
+    // Dwarf hold: a square with a gate.
+    const r = 5.5;
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.rect(x - r, y - r, 2 * r, 2 * r);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.52, y + r);
+    ctx.lineTo(x - r * 0.52, y + r * 0.2);
+    ctx.arc(x, y + r * 0.2, r * 0.52, Math.PI, 0);
+    ctx.lineTo(x + r * 0.52, y + r);
+    ctx.closePath();
+    ctx.fill();
+    return;
+  }
+  if (s.port && s.tier === 'city') {
+    const r = 6;
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, y - r * 0.6);
+    ctx.lineTo(x, y + r * 0.6);
+    ctx.moveTo(x - r * 0.6, y + r * 0.2);
+    ctx.quadraticCurveTo(x, y + r * 0.9, x + r * 0.6, y + r * 0.2);
+    ctx.moveTo(x - r * 0.4, y - r * 0.3);
+    ctx.lineTo(x + r * 0.4, y - r * 0.3);
+    ctx.stroke();
+    return;
+  }
+  if (s.tier === 'city') {
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  if (dwarf && s.tier === 'town') ctx.rect(x - 2.4, y - 2.4, 4.8, 4.8);
+  else ctx.arc(x, y, s.tier === 'town' ? 3 : 1.7, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** Double rule, compass rose and scale bar. */
+function drawFrame(ctx: CanvasRenderingContext2D, api: WorldApi, view: View, cssW: number, cssH: number) {
+  const { widthKm: W, heightKm: H } = api.size;
+  const x0 = view.offsetX;
+  const y0 = view.offsetY;
+  const x1 = x0 + W * view.scale;
+  const y1 = y0 + H * view.scale;
+  // Visible part of the map, so the furniture stays on screen while zoomed.
+  const vx0 = Math.max(x0, 0);
+  const vy0 = Math.max(y0, 0);
+  const vx1 = Math.min(x1, cssW);
+  const vy1 = Math.min(y1, cssH);
+
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x0 - 3, y0 - 3, x1 - x0 + 6, y1 - y0 + 6);
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+
+  // Compass rose, top right.
+  const cx = vx1 - 46;
+  const cy = vy0 + 52;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = 'rgba(244,234,210,0.75)';
+  ctx.beginPath();
+  ctx.arc(0, 0, 25, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.arc(0, 0, 22, 0, Math.PI * 2);
+  ctx.stroke();
+  for (let i = 0; i < 8; i++) {
+    const long = i % 2 === 0;
+    const r = long ? 30 : 16;
+    const a = (i * Math.PI) / 4 - Math.PI / 2;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      ctx.lineTo(Math.cos(a + side * 0.42) * (long ? 6 : 5), Math.sin(a + side * 0.42) * (long ? 6 : 5));
+      ctx.closePath();
+      ctx.fillStyle = side < 0 ? INK : '#fbf7ec';
+      ctx.fill();
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    }
+  }
+  ctx.fillStyle = INK;
+  ctx.font = "bold 12px Georgia, 'Palatino Linotype', serif";
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(246,239,220,0.9)';
+  ctx.strokeText('N', 0, -31);
+  ctx.fillText('N', 0, -31);
+  ctx.restore();
+
+  // Scale bar, bottom left: a round number of km about 120 px long.
+  const nice = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000];
+  const km = nice.find((k) => k * view.scale >= 110) ?? 2000;
+  const len = km * view.scale;
+  const sx = vx0 + 18;
+  const sy = vy1 - 22;
+  ctx.fillStyle = 'rgba(244,234,210,0.8)';
+  ctx.fillRect(sx - 8, sy - 18, len + 46, 30);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.8;
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = i % 2 === 0 ? INK : '#fbf7ec';
+    ctx.fillRect(sx + (i * len) / 4, sy, len / 4, 4);
+    ctx.strokeRect(sx + (i * len) / 4, sy, len / 4, 4);
+  }
+  ctx.fillStyle = INK;
+  ctx.font = "10px Georgia, 'Palatino Linotype', serif";
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('0', sx, sy - 2);
+  ctx.fillText(`${km / 2}`, sx + len / 2, sy - 2);
+  ctx.textAlign = 'left';
+  ctx.fillText(`${km} km`, sx + len - 6, sy - 2);
+}
+
+export { PAPER, hexA };

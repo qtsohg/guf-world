@@ -30,5 +30,7 @@ export function stageHashes(world: World): Record<string, string> {
     biomes: hashArrays([world.biome]),
     peoples: hashArrays([JSON.stringify(world.peoples)]),
     history: hashArrays([JSON.stringify({ events: h.events, settlements: h.settlements, realms: h.realms }), ...h.territory.owner]),
+    routes: hashArrays([JSON.stringify(h.routes.map(({ cells, ...rest }) => rest)), ...h.routes.map((r) => r.cells)]),
+    regions: hashArrays([world.regions.regionOf, JSON.stringify(world.regions.regions)]),
   };
 }

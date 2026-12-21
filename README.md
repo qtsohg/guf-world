@@ -4,7 +4,7 @@ A Dwarf Fortress-style fantasy world generator for the browser. It grows a world
 
 ![UI wireframe](docs/img/ui-wireframe.svg)
 
-**Status:** milestone 1 (first breath): crude geography (noise continents, climate sweep, rivers, biomes), humans, dwarves and elves, 300 years of simulated history, and a map you can scrub through time with clickable town pages. See the [build plan](docs/DESIGN.md#11-build-plan).
+**Status:** milestone 2 (make it pretty): the Atlas map style, with named forests, ranges, hills, deserts, plains, seas and lakes you can click, roads and sea routes grown from the history's trade, atlas symbols and labels, pan and zoom, and Political and Debug styles. Under it, milestone 1's crude geography, three peoples and 300 years of history with town pages. See the [build plan](docs/DESIGN.md#11-build-plan).
 
 ## Running it
 
@@ -19,7 +19,9 @@ npm run worldgen -- chronicle --seed 42 --min 0.5 # read the history as text
 npm run worldgen -- town --seed 42 --name Fieldwall --year 150
 ```
 
-Share links carry the seed, the history seed, the year and the open town, e.g. `#seed=42&year=150&town=0`.
+Share links carry the seed, the history seed, the year, the open town or region and the map style, e.g. `#seed=42&year=150&town=0` or `#seed=42&region=3&style=political`.
+
+On the map: scroll or use + and − to zoom, drag to pan, double-click to zoom in, click a town or a region to open its page.
 
 The generator lives in `src/gen` and has no DOM, so it runs in a Web Worker in the app and in Node for the CLI and tests. The UI reads the world only through `src/gen/api`.
 

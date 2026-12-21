@@ -427,19 +427,25 @@ Each style is a palette, a texture set and a few rules over the same world data,
 
 ### How it's drawn
 
-Drawing terrain as regions keeps the map light: about 16,000 cells become about 80 regions, and each region is one SVG path.
+Drawing terrain as regions keeps the map light: about 16,000 cells become about 100 regions, and each region is one path.
+
+M2 took the "paint on canvas, click on cells" route from the style-tile review: stamped textures need canvas, and a click finds its region through the cell under the pointer, so no hidden SVG shapes are needed.
 
 | Layer | Drawn with | Why |
 |---|---|---|
-| Sea depth, shallows glow, paper grain | A small canvas underlay, cached | Soft blurs are cheap on canvas |
-| Regions (forests, ranges, deserts...) | SVG, one path each, with pattern fills; a range's hachures are one extra path | Few shapes, crisp at any zoom, and each one is clickable |
-| Coast, rivers, roads, routes, borders | SVG | Borders and roads change by year |
-| Places, labels, markers | SVG | Clickable, curved text, change by year |
+| Sea depth, land tints, hill shading, watercolour tone | Small world-space canvases painted once per world, stretched over the map | Soft blurs are cheap, and pan and zoom only stretch them |
+| Coast and region outlines | Paths in km, built once per world: cell edges chained into rings, Chaikin-smoothed, with position-based wobble so shared edges still match | Real outlines, never ovals; the canvas transform does pan and zoom |
+| Region texture | Stamps in screen pixels on a jittered world grid (snapped to powers of two), varied in size, tilt and tone, denser at a forest's edge | Crisp at any zoom, never a tiled pattern |
+| Rivers | Smoothed, meandering lines through cell centres, tapering toward the source | |
+| Realm tint and borders, roads, routes, battlefields, places, labels | Redrawn per year over the cached base | Only these change while scrubbing |
+| Paper | Grain pattern, a few stains, darker edges | |
+
+The base layer is cached as a bitmap per view; during a pan or zoom that bitmap is moved and scaled, and redrawn sharp once the gesture rests.
 
 - **Level of detail:** small labels, minor roads and small regions appear only when zoomed in.
 - **Scrubbing:** only borders, roads, places and scars change between years, so scrubbing stays fast.
 - **Export:** SVG directly, or PNG at any size.
-- **Checks:** the CLI renders the same SVG in Node, so a seed's map can be compared side by side with the Faerûn map during M2.
+- **Checks:** during M2 the map was compared by screenshot (Playwright) with the style tile. An SVG export that also renders in Node is still planned with the exports in M5.
 
 ---
 
@@ -638,6 +644,8 @@ The Atlas style from the [style tile](img/style-tile.svg): named regions with th
 - **Wobble and line weight.** A little noise on every edge and stroke, and line width that varies along the line like pen pressure.
 - **Paper.** A grain and stain layer over everything.
 - **Paint on canvas, click on SVG.** If texture needs real brush work, the visible terrain moves to a canvas layer, and each region keeps an invisible SVG shape for hover and click.
+
+**Built in M2 (Dec 2026):** regions are a geography stage (classify cells into sea, lake, mountains, hills, forest, jungle, desert, plains, tundra, ice; flood-fill; fold pieces under about 6 cells into the neighbour they share most edges with; split very large seas and plains around far-apart centres) and are named after history by the first realm to hold them, or the nearest people, in that people's tongue. Trade links now record their path: A* over the territory cost graph, with roads already in use at half cost so they merge into networks; harbours trade by ship up to 700 km. Busy ways draw as roads, quieter ones as tracks that appear as you zoom in. Generator version 0.3.0.
 
 ### M3: Real ground (M)
 

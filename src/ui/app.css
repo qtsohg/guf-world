@@ -61,3 +61,20 @@ ul.plain li { margin: 0.2rem 0; }
 .year-readout strong { font-size: 1.3rem; font-weight: normal; }
 .play { width: 2.2rem; }
 .info { padding: 0.3rem 1rem; font-size: 0.82rem; color: var(--muted); background: var(--paper); border-top: 1px solid #c8b891; min-height: 1.7rem; }
+.styles { display: flex; gap: 0; align-items: center; }
+.styles button {
+  font: inherit; font-size: 0.85rem; padding: 0.22rem 0.6rem; cursor: pointer;
+  border: 1px solid #806a48; background: #f3e9d2; color: var(--ink); margin-left: -1px;
+}
+.styles button:first-child { border-radius: 3px 0 0 3px; }
+.styles button:nth-child(3) { border-radius: 0 3px 3px 0; }
+.styles button.on { background: #c9a86a; font-weight: bold; }
+.styles select { margin-left: 0.5rem; font: inherit; font-size: 0.85rem; padding: 0.2rem; }
+.canvas-wrap { position: relative; }
+.canvas-wrap canvas { touch-action: none; }
+.zoom { position: absolute; left: 1.4rem; top: 1.4rem; display: flex; flex-direction: column; gap: 2px; }
+.zoom button {
+  width: 1.8rem; height: 1.8rem; font: inherit; font-size: 1rem; line-height: 1; cursor: pointer;
+  border: 1px solid #806a48; border-radius: 3px; background: rgba(243,233,210,0.9); color: var(--ink);
+}
+.zoom button:hover { background: #dcbf85; }

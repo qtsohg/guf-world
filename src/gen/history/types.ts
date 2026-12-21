@@ -85,6 +85,19 @@ export type Intervention = {
   realm?: number;
 };
 
+/** A trade path between two settlements, found when the trade began. Drawn as roads, tracks and sea routes. */
+export interface Route {
+  id: number;
+  a: number;
+  b: number;
+  year: number;
+  kind: 'land' | 'sea';
+  /** Cells along the way, from a to b. */
+  cells: Int32Array;
+  /** The trade.established event behind it. */
+  event: number;
+}
+
 export interface History {
   years: number;
   events: HistEvent[];
@@ -92,6 +105,7 @@ export interface History {
   realms: Realm[];
   /** Realm owning each cell (-1 for none), sampled every TERRITORY_STEP years, plus the last year. */
   territory: { years: number[]; owner: Int16Array[] };
+  routes: Route[];
   interventions: Intervention[];
 }
 
