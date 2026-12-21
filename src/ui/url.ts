@@ -6,6 +6,8 @@ export interface UrlState {
   year: number | null;
   town: number | null;
   region: number | null;
+  realm: number | null;
+  figure: number | null;
   style: 'atlas' | 'political' | 'debug';
   /** Debug layer, when the style is debug. */
   layer: string;
@@ -26,6 +28,8 @@ export function stateFromHash(hash: string): UrlState {
     year: num('year'),
     town: num('town'),
     region: num('region'),
+    realm: num('realm'),
+    figure: num('figure'),
     layer: p.get('layer') ?? '',
     style: p.get('style') === 'political' || p.get('style') === 'debug' ? (p.get('style') as 'political' | 'debug') : 'atlas',
   };
@@ -38,6 +42,8 @@ export function hashFromState(s: UrlState): string {
   if (s.year !== null) p.set('year', String(s.year));
   if (s.town !== null) p.set('town', String(s.town));
   if (s.region !== null) p.set('region', String(s.region));
+  if (s.realm !== null) p.set('realm', String(s.realm));
+  if (s.figure !== null) p.set('figure', String(s.figure));
   if (s.style !== 'atlas') p.set('style', s.style);
   if (s.style === 'debug' && s.layer) p.set('layer', s.layer);
   return `#${p.toString()}`;

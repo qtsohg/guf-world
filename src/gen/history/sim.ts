@@ -5,6 +5,7 @@ import type { Rng } from '../rng';
 import { DEPOSIT_NAMES, type Deposit } from '../resources/resources';
 import type { World } from '../world';
 import { MinHeap } from '../util/heap';
+import { hereditary, makeFigure, pickGovernment, title } from './figures';
 import { computeImportance } from './importance';
 import { RouteFinder } from './routes';
 import { baseCapacity, buildSiteMap, scoreSite, type SiteMap } from './sites';
@@ -14,6 +15,7 @@ import {
   TERRITORY_STEP,
   type Actor,
   type EventType,
+  type Figure,
   type HistEvent,
   type History,
   type Intervention,
@@ -41,6 +43,21 @@ const SEA_TRADE_RANGE_KM = 700;
 const MAX_TRADE_LINKS = 4;
 /** Towns of two realms this close (km) rub against each other. */
 const CONTACT_KM = 260;
+/** How far colonists will sail to empty land, km. */
+const COLONY_RANGE_KM = 900;
+/** A civil war needs a rival seat at least this far (km) from the capital. */
+const REBEL_SEAT_KM = 220;
+
+/** A wrong one realm did another, remembered and slowly forgiven. */
+interface Grudge {
+  /** The realm that holds it, and the realm it is against. */
+  holder: number;
+  against: number;
+  event: number;
+  weight: number;
+  /** The town it was about. */
+  about: string;
+}
 
 interface War {
   attacker: number;
@@ -78,6 +95,14 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
   const links: number[][] = [];
   const lastFamine: { id: number; year: number }[] = [];
   const realmAlive: boolean[] = [];
+  const figures: Figure[] = [];
+  /** Current ruler (a figure id) per realm. */
+  const ruler: number[] = [];
+  /** The realm's most recent victorious commander. */
+  const generalOf: number[] = [];
+  const grudges: Grudge[] = [];
+  /** Alliances by pair, with the event that made them. */
+  const alliances = new Map<string, number>();
   const near = new Uint8Array(mesh.count);
   const names = new Set<string>();
   let owner: Int16Array = new Int16Array(mesh.count).fill(-1);
@@ -93,6 +118,12 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
   const realmOf = (s: number) => settlements[s]!.owners[settlements[s]!.owners.length - 1]!.realm;
   const aliveIn = (r: number) => settlements.filter((s) => alive[s.id] && realmOf(s.id) === r).map((s) => s.id);
   const dist = (a: number, b: number) => Math.hypot(mesh.x[a]! - mesh.x[b]!, mesh.y[a]! - mesh.y[b]!);
+  const capitalOf = (r: number) => realms[r]!.capitals[realms[r]!.capitals.length - 1]!.settlement;
+  const rulerName = (f: number) => {
+    const fig = figures[f]!;
+    return `${title(realms[fig.realm]!.government, fig.sex)} ${fig.name}${fig.epithet ? ' ' + fig.epithet : ''}`;
+  };
+  const hasTrait = (r: number, t: Figure['traits'][number]) => ruler[r] !== undefined && ruler[r]! >= 0 && figures[ruler[r]!]!.traits.includes(t);
 
   function record(
     type: EventType,
@@ -366,13 +397,308 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
   function realmFalls(r: number, year: number, cause: number) {
     realmAlive[r] = false;
     realms[r]!.fell = year;
-    record('realm.fell', year, [{ role: 'realm', ref: { kind: 'realm', id: r } }], [cause], { realm: realms[r]!.name });
+    const fell = record('realm.fell', year, [{ role: 'realm', ref: { kind: 'realm', id: r } }], [cause], { realm: realms[r]!.name });
+    const f = figures[ruler[r]!];
+    if (f && f.died === null) {
+      f.died = year;
+      f.deathCause = 'deposed';
+      void fell;
+    }
+    for (const [key] of [...alliances]) {
+      const [a, b] = key.split(',').map(Number);
+      if (a === r || b === r) alliances.delete(key);
+    }
     for (const [key, war] of [...wars]) {
       if (war.attacker === r || war.defender === r) {
         wars.delete(key);
         lastWar.set(key, war.declared);
       }
     }
+  }
+
+
+  // ---- Rulers and succession (DESIGN.md §4.9 Politics). ----
+
+  /** Makes a new adult figure for a realm: the founder, an heir, an elected ruler, a claimant. */
+  function newFigure(realm: number, role: Figure['role'], year: number, parent: number, r: Rng, young = false): Figure {
+    const culture = realms[realm]!.culture;
+    const race = cultures[culture]!.race;
+    const adult = RACES[race].adult;
+    let age = young ? r.int(Math.round(adult * 0.3), adult - 1) : adult + r.int(0, Math.round(adult * 0.8));
+    // A child is born after the parent came of age.
+    if (parent >= 0) age = Math.min(age, year - (figures[parent]!.born + adult));
+    const f = makeFigure(
+      figures.length,
+      { race, lang: cultures[culture]!.language, culture, realm, role, born: year - age, parent, event: -1 },
+      r,
+    );
+    // An heir must outlive the day they inherit.
+    f.fated = Math.max(f.fated, year + 2);
+    figures.push(f);
+    return f;
+  }
+
+  function crown(realm: number, f: Figure, year: number, how: string, causes: number[]): number {
+    const ev = record(
+      'ruler.crowned',
+      year,
+      [
+        { role: 'ruler', ref: { kind: 'figure', id: f.id } },
+        { role: 'realm', ref: { kind: 'realm', id: realm } },
+      ],
+      causes,
+      {
+        ruler: rulerName(f.id),
+        realm: realms[realm]!.name,
+        how,
+        age: year - f.born,
+        predecessor: ruler[realm] !== undefined && ruler[realm]! >= 0 ? rulerName(ruler[realm]!) : '',
+        traits: f.traits.join(','),
+      },
+      { cell: settlements[capitalOf(realm)]!.cell, settlement: capitalOf(realm) },
+    );
+    if (f.event < 0) f.event = ev;
+    f.role = 'ruler';
+    ruler[realm] = f.id;
+    realms[realm]!.rulers.push({ figure: f.id, from: year, event: ev });
+    return ev;
+  }
+
+  /** The ruler dies; the crown passes by the realm's law, and a disputed succession can split it. */
+  function rulerDies(realm: number, year: number, cause: Figure['deathCause'], causes: number[], r: Rng) {
+    const f = figures[ruler[realm]!]!;
+    if (f.died !== null) return;
+    f.died = year;
+    f.deathCause = cause;
+    const death = record(
+      'ruler.died',
+      year,
+      [
+        { role: 'ruler', ref: { kind: 'figure', id: f.id } },
+        { role: 'realm', ref: { kind: 'realm', id: realm } },
+      ],
+      causes,
+      { ruler: rulerName(f.id), realm: realms[realm]!.name, cause, age: year - f.born, reigned: year - realms[realm]!.rulers[realms[realm]!.rulers.length - 1]!.from },
+      { cell: settlements[capitalOf(realm)]!.cell, settlement: capitalOf(realm) },
+    );
+    succeed(realm, year, death, r);
+  }
+
+  function succeed(realm: number, year: number, death: number, r: Rng) {
+    const gov = realms[realm]!.government;
+    const old = ruler[realm]!;
+    const towns = aliveIn(realm);
+    const atWar = [...wars.values()].some((w) => w.attacker === realm || w.defender === realm);
+    let heir: Figure;
+    let how: string;
+    let dispute: number;
+    if (hereditary(gov)) {
+      // The old ruler's child if they were old enough to have one, else the nearest kin.
+      const adult = RACES[cultures[realms[realm]!.culture]!.race].adult;
+      const room = year - (figures[old]!.born + adult);
+      const parent = room >= 1 ? old : -1;
+      heir = newFigure(realm, 'ruler', year, parent, r, r.chance(0.25));
+      const young = year - heir.born < adult;
+      how = young ? 'regency' : gov === 'clan-kingdom' ? 'clan' : 'heir';
+      dispute = (gov === 'monarchy' ? 0.1 : 0.14) + (young ? 0.2 : 0) + (atWar ? 0.08 : 0) + Math.min(0.15, towns.length / 200);
+    } else {
+      heir = newFigure(realm, 'ruler', year, -1, r);
+      how = gov === 'council' ? 'council' : 'elected';
+      dispute = 0.04 + Math.min(0.08, towns.length / 400);
+    }
+    if (figures[old]!.traits.includes('weak')) dispute += 0.1;
+    if (!r.chance(dispute) || towns.length < 3) {
+      crown(realm, heir, year, how, [death]);
+      return;
+    }
+    // A rival claims the crown.
+    const claimant = newFigure(realm, 'claimant', year, -1, r);
+    const disputed = record(
+      'succession.disputed',
+      year,
+      [
+        { role: 'realm', ref: { kind: 'realm', id: realm } },
+        { role: 'heir', ref: { kind: 'figure', id: heir.id } },
+        { role: 'claimant', ref: { kind: 'figure', id: claimant.id } },
+      ],
+      [death],
+      { realm: realms[realm]!.name, heir: heir.name, claimant: claimant.name, how },
+      { cell: settlements[capitalOf(realm)]!.cell, settlement: capitalOf(realm) },
+    );
+    claimant.event = disputed;
+    crown(realm, heir, year, how, [disputed]);
+    if (r.chance(0.55)) splitRealm(realm, claimant, year, disputed, r);
+  }
+
+  /** Civil war: the claimant takes the far towns and makes a realm of them. */
+  function splitRealm(realm: number, claimant: Figure, year: number, disputed: number, r: Rng) {
+    const capital = capitalOf(realm);
+    const towns = aliveIn(realm);
+    const seats = towns
+      .filter((t) => t !== capital && dist(settlements[t]!.cell, settlements[capital]!.cell) >= REBEL_SEAT_KM)
+      .sort((a, b) => pop[b]! - pop[a]! || a - b);
+    const seat = seats[0];
+    // A civil war is a war: a story edit that forbids wars keeps the realm whole.
+    if (seat === undefined || !allowed('war.declared', year, [realm])) return;
+    // The rebels hold the towns nearer their seat than the capital, at most two in five of the realm.
+    const side = towns
+      .filter((t) => t === seat || dist(settlements[t]!.cell, settlements[seat]!.cell) < dist(settlements[t]!.cell, settlements[capital]!.cell))
+      .sort((a, b) => dist(settlements[a]!.cell, settlements[seat]!.cell) - dist(settlements[b]!.cell, settlements[seat]!.cell) || a - b)
+      .slice(0, Math.max(2, Math.floor(towns.length * 0.4)));
+    if (side.length < 2 || towns.length - side.length < 2) return;
+    const old = realms[realm]!;
+    const id = realms.length;
+    const name = RACES[raceOfRealm(realm)].realmName(settlements[seat]!.name);
+    const rebel: Realm = {
+      id,
+      // A seat that ruled a realm before restores its name.
+      name: realms.some((x) => x.name === name) ? `Restored ${name}` : name,
+      culture: old.culture,
+      capital: seat,
+      capitals: [{ year, settlement: seat, event: -1 }],
+      founded: year,
+      fell: null,
+      foundingEvent: -1,
+      government: old.government,
+      rulers: [],
+      parent: realm,
+    };
+    realms.push(rebel);
+    realmAlive.push(true);
+    ruler.push(-1);
+    const ev = record(
+      'civil.war',
+      year,
+      [
+        { role: 'realm', ref: { kind: 'realm', id: realm } },
+        { role: 'rebel', ref: { kind: 'realm', id } },
+        { role: 'claimant', ref: { kind: 'figure', id: claimant.id } },
+        { role: 'seat', ref: { kind: 'settlement', id: seat } },
+      ],
+      [disputed],
+      { realm: old.name, rebel: rebel.name, claimant: claimant.name, seat: settlements[seat]!.name, towns: side.length, pop: Math.round(side.reduce((a, t) => a + pop[t]!, 0)) },
+      { cell: settlements[seat]!.cell, settlement: seat },
+    );
+    rebel.foundingEvent = ev;
+    rebel.capitals[0]!.event = ev;
+    claimant.realm = id;
+    for (const t of side) settlements[t]!.owners.push({ year, realm: id });
+    for (let o = 0; o < realms.length - 1; o++) relations.set(pairKey(o, id), relations.get(pairKey(o, realm)) ?? 0);
+    relations.set(pairKey(realm, id), -0.8);
+    crown(id, claimant, year, 'claimant', [ev]);
+    const key = pairKey(realm, id);
+    const declared = record(
+      'war.declared',
+      year,
+      [
+        { role: 'attacker', ref: { kind: 'realm', id: realm } },
+        { role: 'defender', ref: { kind: 'realm', id } },
+      ],
+      [ev],
+      { attacker: old.name, defender: rebel.name, reason: 'succession', about: claimant.name, pop: Math.round(strength(realm) + strength(id)) * 10 },
+    );
+    wars.set(key, { attacker: realm, defender: id, start: year, declared, exhaustion: [0, 0], gains: 0 });
+  }
+
+  /** The seat moves to the biggest town left when the capital is lost. */
+  function moveCapital(realm: number, year: number, cause: number) {
+    const towns = aliveIn(realm);
+    if (!towns.length) return;
+    const next = towns.reduce((a, b) => (pop[b]! > pop[a]! || (pop[b] === pop[a] && b < a) ? b : a));
+    const from = capitalOf(realm);
+    const ev = record(
+      'capital.moved',
+      year,
+      [
+        { role: 'realm', ref: { kind: 'realm', id: realm } },
+        { role: 'capital', ref: { kind: 'settlement', id: next } },
+      ],
+      [cause],
+      { realm: realms[realm]!.name, from: settlements[from]!.name, to: settlements[next]!.name },
+      { cell: settlements[next]!.cell, settlement: next },
+    );
+    realms[realm]!.capitals.push({ year, settlement: next, event: ev });
+  }
+
+  /** Colonists sail from a crowded harbour to the best empty coast within reach. */
+  function tryColony(year: number, from: number, people: number, r: Rng): number {
+    const origin = settlements[from]!;
+    const realm = realmOf(from);
+    const race = cultures[origin.culture]!.race;
+    const water = world.elevation.water;
+    const reached = new Map<number, number>();
+    const heap = new MinHeap(512);
+    for (let k = mesh.nbrOffset[origin.cell]!; k < mesh.nbrOffset[origin.cell + 1]!; k++) {
+      const nb = mesh.nbrIndex[k]!;
+      if (water[nb] && world.biome[nb] === 0) {
+        reached.set(nb, 0);
+        heap.push(nb, 0);
+      }
+    }
+    let best = -1;
+    let bestScore = 0.7;
+    let bestReasons: SiteFactor[] = [];
+    let bestKm = 0;
+    const tried = new Set<number>();
+    while (heap.size > 0) {
+      const d = heap.peekKey();
+      const c = heap.pop();
+      if (d > (reached.get(c) ?? Infinity)) continue;
+      for (let k = mesh.nbrOffset[c]!; k < mesh.nbrOffset[c + 1]!; k++) {
+        const nb = mesh.nbrIndex[k]!;
+        if (!water[nb]) {
+          // A landing: only on land no realm holds yet.
+          if (tried.has(nb) || near[nb] || owner[nb] !== -1 || d < 60) continue;
+          tried.add(nb);
+          const site = scoreSite(world, sites, race, nb);
+          const score = site.score * (1 - (0.3 * d) / COLONY_RANGE_KM) + r.range(0, 0.25);
+          if (score > bestScore) {
+            bestScore = score;
+            best = nb;
+            bestReasons = site.reasons;
+            bestKm = d;
+          }
+          continue;
+        }
+        const nd = d + dist(c, nb);
+        if (nd <= COLONY_RANGE_KM && nd < (reached.get(nb) ?? Infinity)) {
+          reached.set(nb, nd);
+          heap.push(nb, nd);
+        }
+      }
+    }
+    if (best < 0) return -1;
+    const s = createSettlement(year, origin.culture, realm, best, people, bestReasons, 'colony', r);
+    s.foundingEvent = record(
+      'settlement.founded',
+      year,
+      [
+        { role: 'settlement', ref: { kind: 'settlement', id: s.id } },
+        { role: 'founder', ref: { kind: 'realm', id: realm } },
+        { role: 'origin', ref: { kind: 'settlement', id: from } },
+      ],
+      [],
+      {
+        name: s.name,
+        origin: origin.name,
+        realm: realms[realm]!.name,
+        reason1: bestReasons[0] ?? '',
+        reason2: bestReasons[1] ?? '',
+        ...oreFact(best, bestReasons),
+        push: 'colony',
+        race,
+        pop: Math.round(people),
+        seaKm: Math.round(bestKm / 10) * 10,
+      },
+      { cell: best, settlement: s.id },
+    );
+    // Claim the landing at once, so the next ship does not land on top of it.
+    owner[best] = realm;
+    return s.id;
+  }
+
+  function addGrudge(holder: number, against: number, event: number, weight: number, about: string) {
+    grudges.push({ holder, against, event, weight, about });
   }
 
   // ---- Year 0: the founding groups arrive. ----
@@ -382,12 +708,26 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
       const race = cultures[group.culture]!.race;
       const realmId = realms.length;
       const site = scoreSite(world, sites, race, group.cell);
-      const realm: Realm = { id: realmId, name: '', culture: group.culture, capital: -1, founded: 0, fell: null, foundingEvent: -1 };
+      const realm: Realm = {
+        id: realmId,
+        name: '',
+        culture: group.culture,
+        capital: -1,
+        capitals: [],
+        founded: 0,
+        fell: null,
+        foundingEvent: -1,
+        government: pickGovernment(race, r0),
+        rulers: [],
+        parent: -1,
+      };
       realms.push(realm);
       realmAlive.push(true);
+      ruler.push(-1);
       const s = createSettlement(0, group.culture, realmId, group.cell, r0.int(900, 1500), site.reasons, 'arrival', r0);
       realm.name = RACES[race].realmName(s.name);
       realm.capital = s.id;
+      realm.capitals.push({ year: 0, settlement: s.id, event: -1 });
       s.foundingEvent = record(
         'settlement.founded',
         0,
@@ -407,9 +747,11 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
           { role: 'capital', ref: { kind: 'settlement', id: s.id } },
         ],
         [s.foundingEvent],
-        { realm: realm.name, capital: s.name, race },
+        { realm: realm.name, capital: s.name, race, government: realm.government },
         { cell: s.cell, settlement: s.id },
       );
+      realm.capitals[0]!.event = realm.foundingEvent;
+      crown(realmId, newFigure(realmId, 'ruler', 0, -1, r0), 0, 'founder', [realm.foundingEvent]);
     }
     for (let a = 0; a < realms.length; a++) {
       for (let b = a + 1; b < realms.length; b++) {
@@ -486,8 +828,12 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
         const p = hungry ? 0.15 * expansion : crowded ? 0.1 * expansion : 0;
         if (p > 0 && r.chance(p)) {
           const people = Math.min(pop[s]! * 0.25, 450);
-          const id = trySettle(year, s, hungry ? 'famine' : 'overcrowding', hungry ? lastFamine[s]!.id : -1, people, r);
-          if (id >= 0) pop[s]! -= people;
+          const harbour = sites.factors.harbour[settlements[s]!.cell]! > 0;
+          // Harbour towns sometimes look over the sea first; any of them will when the land is full.
+          let id = harbour && r.chance(0.12) ? tryColony(year, s, Math.max(150, people), r) : -1;
+          if (id < 0) id = trySettle(year, s, hungry ? 'famine' : 'overcrowding', hungry ? lastFamine[s]!.id : -1, people, r);
+          if (id < 0 && harbour && r.chance(0.5)) id = tryColony(year, s, Math.max(150, people), r);
+          if (id >= 0) pop[s] = Math.max(30, pop[s]! - people);
         }
       }
     }
@@ -545,10 +891,49 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
           rel += 0.02 * (base - rel);
           const contact = border.get(key) ?? 0;
           if (contact > 0) rel -= 0.035 * Math.min(1, contact / 6) * (raceOfRealm(a) === raceOfRealm(b) ? 1 : 1.4);
+          // Old wrongs keep relations sour until they fade.
+          for (const g of grudges) if ((g.holder === a && g.against === b) || (g.holder === b && g.against === a)) rel -= 0.012 * g.weight;
           rel += r.range(-0.03, 0.03);
           relations.set(key, Math.max(-1, Math.min(1, rel)));
+
+          // Alliances: close friends with a common foe swear to stand together; they part when relations cool.
+          const allied = alliances.get(key);
+          if (allied !== undefined && (rel < 0.15 || wars.has(key))) {
+            alliances.delete(key);
+            record(
+              'alliance.ended',
+              year,
+              [
+                { role: 'ally', ref: { kind: 'realm', id: a } },
+                { role: 'ally', ref: { kind: 'realm', id: b } },
+              ],
+              [allied],
+              { a: realms[a]!.name, b: realms[b]!.name },
+            );
+          } else if (allied === undefined && rel > 0.3 && !wars.has(key) && year % 5 === 0) {
+            const foe = realms.findIndex(
+              (x, c) =>
+                c !== a && c !== b && realmAlive[c] && (relations.get(pairKey(a, c)) ?? 0) < -0.1 && (relations.get(pairKey(b, c)) ?? 0) < -0.1,
+            );
+            if (foe >= 0 && r.chance(0.4)) {
+              const ev = record(
+                'alliance.formed',
+                year,
+                [
+                  { role: 'ally', ref: { kind: 'realm', id: a } },
+                  { role: 'ally', ref: { kind: 'realm', id: b } },
+                  { role: 'against', ref: { kind: 'realm', id: foe } },
+                ],
+                [realms[a]!.rulers[realms[a]!.rulers.length - 1]!.event, realms[b]!.rulers[realms[b]!.rulers.length - 1]!.event],
+                { a: realms[a]!.name, b: realms[b]!.name, foe: realms[foe]!.name, rulerA: rulerName(ruler[a]!), rulerB: rulerName(ruler[b]!) },
+              );
+              alliances.set(key, ev);
+            }
+          }
         }
       }
+      for (const g of grudges) g.weight *= 0.96;
+      for (let i = grudges.length - 1; i >= 0; i--) if (grudges[i]!.weight < 0.05) grudges.splice(i, 1);
     }
 
     // War: declarations between neighbours who dislike each other.
@@ -558,7 +943,7 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
         for (let b = a + 1; b < realms.length; b++) {
           if (!realmAlive[a] || !realmAlive[b]) continue;
           const key = pairKey(a, b);
-          if (wars.has(key) || (truce.get(key) ?? -1) > year || !(border.get(key) ?? 0)) continue;
+          if (wars.has(key) || alliances.has(key) || (truce.get(key) ?? -1) > year || !(border.get(key) ?? 0)) continue;
           const rel = relations.get(key) ?? 0;
           if (rel > -0.25) continue;
           const sa = strength(a);
@@ -569,14 +954,33 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
           const odds = Math.min(2, Math.max(0.3, sAtt / Math.max(1, sDef)));
           // War-weariness: a pair that fought recently is slow to fight again.
           const weary = Math.min(1, (year - (warEnded.get(key) ?? -100)) / 40);
-          if (!r.chance(0.15 * aggr * odds * (-rel) * weary)) continue;
+          // The ruler's nature tips the scales.
+          const mood =
+            (hasTrait(att, 'warlike') ? 1.8 : 1) *
+            (hasTrait(att, 'ambitious') ? 1.4 : 1) *
+            (hasTrait(att, 'cruel') ? 1.2 : 1) *
+            (hasTrait(att, 'cautious') ? 0.5 : 1) *
+            (hasTrait(att, 'weak') ? 0.6 : 1) *
+            (hasTrait(att, 'just') ? 0.8 : 1);
+          if (!r.chance(0.15 * aggr * odds * (-rel) * weary * mood)) continue;
           if (!allowed('war.declared', year, [att, def])) continue;
 
-          // Why: an old grudge, a disputed border town, or hunger after a famine.
+          // Why: revenge for a wrong, a town to take back, a disputed border town,
+          // hunger after a famine, or the ruler's own appetite.
           const causes: number[] = [];
           let reason = 'ambition';
           let about = '';
-          const grudge = lastWar.get(key);
+          const grudge = grudges
+            .filter((g) => g.holder === att && g.against === def && g.weight >= 0.25)
+            .sort((x, y) => y.weight - x.weight || x.event - y.event)[0];
+          const lost = aliveIn(def).find((t) => settlements[t]!.owners.some((o) => o.realm === att));
+          let lostEvent = -1;
+          if (lost !== undefined) {
+            for (let i = events.length - 1; i >= 0 && lostEvent < 0; i--) {
+              const e = events[i]!;
+              if (e.type === 'settlement.conquered' && e.place?.settlement === lost) lostEvent = i;
+            }
+          }
           const recentFamine = aliveIn(att).map((s) => lastFamine[s]!).find((f) => year - f.year <= 6 && f.id >= 0);
           const frontier = [...aliveIn(att), ...aliveIn(def)]
             .filter((s) => year - settlements[s]!.founded <= 60 && settlements[s]!.founded > 0)
@@ -587,9 +991,14 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
             })
             .filter((x) => x.d < 300)
             .sort((x, y) => x.d - y.d || x.s - y.s)[0];
-          if (grudge !== undefined) {
-            causes.push(grudge);
-            reason = 'grudge';
+          if (grudge) {
+            causes.push(grudge.event);
+            reason = 'revenge';
+            about = grudge.about;
+          } else if (lost !== undefined && lostEvent >= 0) {
+            causes.push(lostEvent);
+            reason = 'reclaim';
+            about = settlements[lost]!.name;
           }
           if (frontier) {
             causes.push(settlements[frontier.s]!.foundingEvent);
@@ -602,6 +1011,11 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
             causes.push(recentFamine.id);
             if (reason === 'ambition') reason = 'famine';
           }
+          if (reason === 'ambition') {
+            // No wrong to right: the war is the ruler's doing.
+            causes.push(realms[att]!.rulers[realms[att]!.rulers.length - 1]!.event);
+            about = rulerName(ruler[att]!);
+          }
           const declared = record(
             'war.declared',
             year,
@@ -613,6 +1027,27 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
             { attacker: realms[att]!.name, defender: realms[def]!.name, reason, about, pop: Math.round(sAtt + sDef) * 10 },
           );
           wars.set(key, { attacker: att, defender: def, start: year, declared, exhaustion: [0, 0], gains: 0 });
+
+          // Allies of the defender honour their oath.
+          for (const [akey, aev] of [...alliances]) {
+            const [x, y] = akey.split(',').map(Number) as [number, number];
+            const ally = x === def ? y : y === def ? x : -1;
+            if (ally < 0 || !realmAlive[ally] || ally === att || wars.has(pairKey(ally, att)) || alliances.has(pairKey(ally, att))) continue;
+            if (!allowed('war.declared', year, [att, ally])) continue;
+            if (!r.chance(0.7)) continue;
+            const joined = record(
+              'war.joined',
+              year,
+              [
+                { role: 'ally', ref: { kind: 'realm', id: ally } },
+                { role: 'attacker', ref: { kind: 'realm', id: att } },
+                { role: 'defender', ref: { kind: 'realm', id: def } },
+              ],
+              [declared, aev],
+              { ally: realms[ally]!.name, attacker: realms[att]!.name, defender: realms[def]!.name },
+            );
+            wars.set(pairKey(ally, att), { attacker: att, defender: ally, start: year, declared: joined, exhaustion: [0, 0], gains: 0 });
+          }
         }
       }
     }
@@ -662,31 +1097,45 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
         war.exhaustion[i] = war.exhaustion[i]! + 0.06 + (won ? 0 : 0.1);
         war.exhaustion[1 - i] = war.exhaustion[1 - i]! + 0.06 + (won ? 0.12 : 0.03);
 
-        const battle = record(
-          'battle',
-          year,
-          [
-            { role: 'attacker', ref: { kind: 'realm', id: att } },
-            { role: 'defender', ref: { kind: 'realm', id: def } },
-            { role: 'place', ref: { kind: 'settlement', id: target } },
-          ],
-          [war.declared],
-          {
-            name: `Battle of ${T.name}`,
-            attacker: realms[att]!.name,
-            defender: realms[def]!.name,
-            victor: won ? 'attacker' : 'defender',
-            attackerLosses: attLoss,
-            defenderLosses: defLoss,
-            pop: Math.round(army + garrison) * 10,
-          },
-          { cell: T.cell, settlement: target },
-        );
+        // A great battle makes the name of the commander who won it.
+        const winner = won ? att : def;
+        // The realm's standing commander leads again until age or a new face takes over.
+        let general: Figure | null = null;
+        if (attLoss + defLoss >= 900) {
+          const old = figures[generalOf[winner] ?? -1];
+          if (old && old.died === null && year < old.fated && year - old.born < RACES[raceOfRealm(winner)].adult * 3.5) general = old;
+          else {
+            general = newFigure(winner, 'general', year, -1, r);
+            generalOf[winner] = general.id;
+          }
+        }
+        const actors: Actor[] = [
+          { role: 'attacker', ref: { kind: 'realm', id: att } },
+          { role: 'defender', ref: { kind: 'realm', id: def } },
+          { role: 'place', ref: { kind: 'settlement', id: target } },
+        ];
+        if (general) actors.push({ role: 'general', ref: { kind: 'figure', id: general.id } });
+        const battle = record('battle', year, actors, [war.declared], {
+          name: `Battle of ${T.name}`,
+          attacker: realms[att]!.name,
+          defender: realms[def]!.name,
+          victor: won ? 'attacker' : 'defender',
+          attackerLosses: attLoss,
+          defenderLosses: defLoss,
+          general: general ? general.name : '',
+          pop: Math.round(army + garrison) * 10,
+        }, { cell: T.cell, settlement: target });
+        if (general && general.event < 0) general.event = battle;
+        // A warlike ruler leads from the front, and may fall there.
+        const loser = won ? def : att;
+        if (hasTrait(loser, 'warlike') && r.chance(0.12)) rulerDies(loser, year, 'battle', [battle], rng.fork('politics', year, loser, 'battle'));
 
         if (won) {
           const hatred = raceA !== raceD ? 0.15 : 0;
           const small = tierOf(pop[target]!) === 0 ? 0.15 : 0;
-          const raze = r.chance(0.3 * RACES[raceA].temperament.aggression + hatred + small) && allowed('settlement.razed', year, [att, def]);
+          const temper = (hasTrait(att, 'cruel') ? 0.2 : 0) - (hasTrait(att, 'just') ? 0.15 : 0);
+          const raze = r.chance(0.3 * RACES[raceA].temperament.aggression + hatred + small + temper) && allowed('settlement.razed', year, [att, def]);
+          const wasCapital = capitalOf(def) === target;
           let last = battle;
           if (raze) {
             const before = Math.round(pop[target]!);
@@ -705,6 +1154,7 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
               { name: T.name, attacker: realms[att]!.name, defender: realms[def]!.name, pop: before },
               { cell: T.cell, settlement: target },
             );
+            addGrudge(def, att, last, wasCapital ? 1.2 : 0.8, T.name);
             // Survivors flee to found a new home in their own lands.
             const home = aliveIn(def);
             if (home.length && r.chance(0.7)) {
@@ -726,16 +1176,46 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
               { name: T.name, attacker: realms[att]!.name, defender: realms[def]!.name, pop: Math.round(pop[target]!) },
               { cell: T.cell, settlement: target },
             );
-            if (realms[def]!.capital === target) war.exhaustion[1 - i] = war.exhaustion[1 - i]! + 0.3;
+            addGrudge(def, att, last, wasCapital ? 0.9 : 0.5, T.name);
+            if (wasCapital) war.exhaustion[1 - i] = war.exhaustion[1 - i]! + 0.3;
             war.gains++;
           }
           if (!aliveIn(def).length) {
             realmFalls(def, year, last);
             continue;
           }
+          if (wasCapital && last !== battle) moveCapital(def, year, last);
         }
         if (war.exhaustion[0] > 0.9 || war.exhaustion[1] > 0.9 || year - war.start > 20) endWar(key, war, year, [battle]);
       }
+    }
+
+    // Politics: rulers age and die, now and then at a knife's edge; the crown passes on.
+    {
+      const count = realms.length;
+      for (let realm = 0; realm < count; realm++) {
+        if (!realmAlive[realm]) continue;
+        const f = figures[ruler[realm]!];
+        if (!f || f.died !== null) continue;
+        const r = rng.fork('politics', year, realm);
+        if (year >= f.fated) rulerDies(realm, year, 'age', [], r);
+        else if (year > 0 && r.chance(f.traits.includes('cruel') ? 0.006 : 0.002)) rulerDies(realm, year, 'murder', [], r);
+      }
+    }
+
+    // Everyone else grows old and dies too, without a crown to pass on.
+    for (const f of figures) {
+      if (f.died !== null || year < f.fated) continue;
+      if (f.realm >= 0 && realmAlive[f.realm] && ruler[f.realm] === f.id) continue;
+      f.died = year;
+      f.deathCause = 'age';
+      record('figure.died', year, [{ role: 'figure', ref: { kind: 'figure', id: f.id } }], [f.event].filter((e) => e >= 0), {
+        figure: f.role === 'ruler' ? rulerName(f.id) : f.name,
+        role: f.role,
+        realm: realms[f.realm]?.name ?? '',
+        cause: 'age',
+        age: year - f.born,
+      });
     }
 
     // Map snapshot after the year's conquests and razings, so the map agrees with the year's events.
@@ -768,5 +1248,6 @@ export function runHistory(world: SimWorld, years: number, rng: Rng, interventio
     territory: { years: territoryYears, owner: territoryOwner },
     routes,
     interventions,
+    figures,
   };
 }

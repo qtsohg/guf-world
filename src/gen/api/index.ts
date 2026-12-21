@@ -8,6 +8,7 @@ import { describeEvent } from '../lore/text';
 import { RACES, type RaceId, type SiteFactor } from '../peoples/races';
 import { DEPOSIT_NAMES, type Deposit, type StrategicKind } from '../resources/resources';
 import { Boundary, BOUNDARY_NAMES } from '../tectonics/tectonics';
+import { GOVERNMENT_NAMES, title } from '../history/figures';
 import type { World } from '../world';
 
 /**
@@ -55,6 +56,12 @@ export interface WorldApi {
   /** Named forests, ranges, hills, deserts, plains, seas and lakes. */
   regions(): RegionInfo[];
   regionPage(id: number, year: number): RegionPage;
+  /** Realms and the people in them (M4). */
+  realmPage(id: number, year: number): RealmPage;
+  figure(id: number): FigureView;
+  figurePage(id: number): FigurePage;
+  /** Who ruled a realm in a year. */
+  rulerAt(realm: number, year: number): FigureView | null;
   /** Plates, volcanoes and strategic sites: the geology record (M3). */
   geology(): GeologyView;
   /** Trade paths in use in a year: roads, tracks and sea routes. */
@@ -176,7 +183,55 @@ export interface RealmInfo {
   people: string;
   founded: number;
   fell: number | null;
+  /** Founding capital. */
   capital: number;
+  /** "a hereditary monarchy"... */
+  government: string;
+}
+
+export interface FigureView {
+  id: number;
+  /** "Queen Maud the Just" */
+  fullName: string;
+  name: string;
+  title: string;
+  epithet: string;
+  role: 'ruler' | 'claimant' | 'general';
+  realm: number;
+  people: string;
+  born: number;
+  died: number | null;
+  deathCause: string;
+  traits: string[];
+  /** The event that brought them into the story. */
+  event: EventView | null;
+}
+
+export interface FigurePage {
+  figure: FigureView;
+  parent: FigureView | null;
+  /** Every event they took part in, in time order. */
+  deeds: EventView[];
+}
+
+export interface RealmPage {
+  realm: RealmInfo;
+  year: number;
+  /** Whether it exists in the year. */
+  exists: boolean;
+  /** Seat in the year, with the event that made it the seat. */
+  capital: { settlement: SettlementState; event: EventView | null } | null;
+  ruler: { figure: FigureView; since: number; event: EventView } | null;
+  /** Every ruler up to the year. */
+  rulers: { figure: FigureView; from: number; to: number | null; event: EventView }[];
+  /** The realm it broke away from, with the civil war. */
+  parent: { realm: RealmInfo; event: EventView } | null;
+  towns: number;
+  population: number;
+  wars: { enemy: RealmInfo; since: number; event: EventView }[];
+  allies: { realm: RealmInfo; event: EventView }[];
+  /** The biggest moments in its story up to the year. */
+  keyMoments: EventView[];
 }
 
 export interface SettlementState {
@@ -202,6 +257,8 @@ export interface EventView {
   cell: number | null;
   settlement: number | null;
   realms: number[];
+  /** People in it: rulers, claimants, generals. */
+  figures: number[];
 }
 
 export interface SettlementPage {
@@ -236,6 +293,7 @@ export interface WorldSummary {
   landShare: number;
   realms: number;
   settlements: number;
+  figures: number;
   events: number;
   timingsMs: Record<string, number>;
 }
@@ -274,7 +332,22 @@ export function worldApi(world: World): WorldApi {
   const realmInfo = (id: number): RealmInfo => {
     const r = h.realms[id]!;
     const race = cultures[r.culture]!.race;
-    return { id, name: r.name, race, people: RACES[race].plural, founded: r.founded, fell: r.fell, capital: r.capital };
+    return {
+      id,
+      name: r.name,
+      race,
+      people: RACES[race].plural,
+      founded: r.founded,
+      fell: r.fell,
+      capital: r.capital,
+      government: GOVERNMENT_NAMES[r.government],
+    };
+  };
+  const capitalAt = (realm: number, year: number) => {
+    const caps = h.realms[realm]!.capitals;
+    let c = caps[0];
+    for (const x of caps) if (x.year <= year) c = x;
+    return c;
   };
 
   const view = (e: HistEvent): EventView => ({
@@ -286,6 +359,7 @@ export function worldApi(world: World): WorldApi {
     cell: e.place?.cell ?? null,
     settlement: e.place?.settlement ?? null,
     realms: e.actors.filter((a) => a.ref.kind === 'realm').map((a) => a.ref.id),
+    figures: e.actors.filter((a) => a.ref.kind === 'figure').map((a) => a.ref.id),
   });
 
   const ownerAt = (s: Settlement, year: number) => {
@@ -321,7 +395,7 @@ export function worldApi(world: World): WorldApi {
       race: raceOf(s),
       population,
       tier: ruined ? 'ruin' : TIER_NAMES[tierOf(population)],
-      capital: !ruined && r.capital === s.id && (r.fell === null || r.fell > year),
+      capital: !ruined && capitalAt(realm, year)?.settlement === s.id && (r.fell === null || r.fell > year),
       port: coastal(s.cell),
     };
   };
@@ -391,9 +465,10 @@ export function worldApi(world: World): WorldApi {
   // Wars as intervals, from declaration to peace or a realm's fall.
   const wars: { attacker: number; defender: number; since: number; until: number; event: number }[] = [];
   for (const e of h.events) {
-    if (e.type !== 'war.declared') continue;
+    if (e.type !== 'war.declared' && e.type !== 'war.joined') continue;
     const att = e.actors.find((a) => a.role === 'attacker')!.ref.id;
-    const def = e.actors.find((a) => a.role === 'defender')!.ref.id;
+    // An ally that joins fights the attacker in its own war.
+    const def = e.actors.find((a) => a.role === (e.type === 'war.joined' ? 'ally' : 'defender'))!.ref.id;
     let until = h.years;
     for (const p of h.events) {
       if (p.id <= e.id) continue;
@@ -402,6 +477,51 @@ export function worldApi(world: World): WorldApi {
     }
     wars.push({ attacker: att, defender: def, since: e.year, until, event: e.id });
   }
+
+  // Alliances as intervals, from oath to its end or a realm's fall.
+  const allianceSpans: { a: number; b: number; since: number; until: number; event: number }[] = [];
+  for (const e of h.events) {
+    if (e.type !== 'alliance.formed') continue;
+    const [a, b] = e.actors.filter((x) => x.role === 'ally').map((x) => x.ref.id) as [number, number];
+    let until = h.years;
+    for (const p of h.events) {
+      if (p.id <= e.id) continue;
+      if (p.type === 'alliance.ended' && p.causes.includes(e.id)) until = Math.min(until, p.year);
+      if (p.type === 'realm.fell' && (p.actors[0]!.ref.id === a || p.actors[0]!.ref.id === b)) until = Math.min(until, p.year);
+    }
+    allianceSpans.push({ a, b, since: e.year, until, event: e.id });
+  }
+
+  // People.
+  const eventsByFigure = new Map<number, HistEvent[]>();
+  for (const e of h.events) {
+    for (const a of e.actors) {
+      if (a.ref.kind !== 'figure') continue;
+      const list = eventsByFigure.get(a.ref.id) ?? [];
+      list.push(e);
+      eventsByFigure.set(a.ref.id, list);
+    }
+  }
+  const figureView = (id: number): FigureView => {
+    const f = h.figures[id]!;
+    const gov = h.realms[f.realm]!.government;
+    const t = f.role === 'ruler' || h.realms[f.realm]!.rulers.some((x) => x.figure === id) ? title(gov, f.sex) : f.role === 'general' ? 'General' : '';
+    return {
+      id,
+      fullName: `${t ? t + ' ' : ''}${f.name}${f.epithet ? ' ' + f.epithet : ''}`,
+      name: f.name,
+      title: t,
+      epithet: f.epithet,
+      role: f.role,
+      realm: f.realm,
+      people: RACES[cultures[f.culture]!.race].plural,
+      born: f.born,
+      died: f.died,
+      deathCause: f.deathCause,
+      traits: [...f.traits],
+      event: f.event >= 0 ? view(h.events[f.event]!) : null,
+    };
+  };
 
   return {
     version: world.generatorVersion,
@@ -557,6 +677,72 @@ export function worldApi(world: World): WorldApi {
     chronicle: (min = 0.3) => h.events.filter((e) => e.importance >= min).map(view),
 
     regions: () => allRegions,
+    figure: (id) => figureView(id),
+    figurePage(id) {
+      const f = h.figures[id]!;
+      return {
+        figure: figureView(id),
+        parent: f.parent >= 0 ? figureView(f.parent) : null,
+        deeds: (eventsByFigure.get(id) ?? []).slice().sort((a, b) => a.year - b.year || a.id - b.id).map(view),
+      };
+    },
+    rulerAt(realm, year) {
+      const list = h.realms[realm]!.rulers;
+      let cur: number | null = null;
+      for (const r of list) if (r.from <= year) cur = r.figure;
+      if (cur === null) return null;
+      const f = h.figures[cur]!;
+      return f.died !== null && f.died < year ? null : figureView(cur);
+    },
+    realmPage(id, year) {
+      const r = h.realms[id]!;
+      const exists = r.founded <= year && (r.fell === null || r.fell > year);
+      const states = this.settlementsAt(year).filter((s) => s.realm === id && s.tier !== 'ruin');
+      const cap = capitalAt(id, year);
+      const capState = cap ? states.find((s) => s.id === cap.settlement) : undefined;
+      const rulers = r.rulers
+        .filter((x) => x.from <= year)
+        .map((x, i, all) => {
+          const f = h.figures[x.figure]!;
+          const next = all[i + 1];
+          return { figure: figureView(x.figure), from: x.from, to: next ? next.from : f.died, event: view(h.events[x.event]!) };
+        });
+      const last = rulers[rulers.length - 1];
+      const ruler = exists && last && (last.to === null || last.to > year) ? { figure: last.figure, since: last.from, event: last.event } : null;
+      const parentEv = r.parent >= 0 ? h.events[r.foundingEvent] : undefined;
+      const warsNow = wars
+        .filter((w) => (w.attacker === id || w.defender === id) && w.since <= year && w.until > year)
+        .map((w) => ({ enemy: realmInfo(w.attacker === id ? w.defender : w.attacker), since: w.since, event: view(h.events[w.event]!) }));
+      const allies = allianceSpans
+        .filter((x) => (x.a === id || x.b === id) && x.since <= year && x.until > year)
+        .map((x) => ({ realm: realmInfo(x.a === id ? x.b : x.a), event: view(h.events[x.event]!) }));
+      const key = h.events
+        .filter(
+          (e) =>
+            e.year <= year &&
+            e.type !== 'trade.established' &&
+            e.type !== 'settlement.grew' &&
+            e.actors.some((a) => a.ref.kind === 'realm' && a.ref.id === id),
+        )
+        .sort((a, b) => b.importance - a.importance || a.id - b.id)
+        .slice(0, 10)
+        .sort((a, b) => a.year - b.year || a.id - b.id)
+        .map(view);
+      return {
+        realm: realmInfo(id),
+        year,
+        exists,
+        capital: capState ? { settlement: capState, event: cap!.event >= 0 ? view(h.events[cap!.event]!) : null } : null,
+        ruler,
+        rulers,
+        parent: r.parent >= 0 && parentEv ? { realm: realmInfo(r.parent), event: view(parentEv) } : null,
+        towns: states.length,
+        population: states.reduce((a, s) => a + s.population, 0),
+        wars: warsNow,
+        allies,
+        keyMoments: key,
+      };
+    },
     regionPage(id, year) {
       const r = regionsOf.regions[id]!;
       const owner = this.territoryAt(year);
@@ -626,6 +812,7 @@ export function worldApi(world: World): WorldApi {
         landShare: land / m.count,
         realms: h.realms.length,
         settlements: h.settlements.length,
+        figures: h.figures.length,
         events: h.events.length,
         timingsMs: { ...world.timings },
       };
