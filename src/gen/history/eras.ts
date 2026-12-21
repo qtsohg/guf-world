@@ -60,7 +60,12 @@ export function computeEras(h: History): Era[] {
       mood = 'sundering';
       weight = 0.7 + Math.min(0.4, Number(e.facts.towns ?? 0) / 30);
     } else if (e.type === 'war.declared') {
-      const len = warYears.get(e.id) ?? years - e.year;
+      // A war with no peace ended when one side fell, or runs on to the end of history.
+      const fell = e.actors
+        .filter((a) => a.ref.kind === 'realm')
+        .map((a) => h.realms[a.ref.id]!.fell)
+        .filter((y): y is number => y !== null && y >= e.year);
+      const len = warYears.get(e.id) ?? Math.min(years, ...fell) - e.year;
       if (len >= 10) {
         mood = 'war';
         weight = 0.4 + Math.min(0.6, len / 30);

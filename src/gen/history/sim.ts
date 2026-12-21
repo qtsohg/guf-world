@@ -823,21 +823,28 @@ export function runHistory(
       .filter((s) => !near.includes(s.id))
       .filter((s) => ashSet.has(s.cell) || ((mesh.x[s.cell]! - mesh.x[v]!) * wind > -60 && dist(s.cell, v) <= 380))
       .map((s) => s.id);
-    let deaths = 0;
-    for (const s of near) deaths += pop[s]!;
-    for (const s of downwind) if (ashSet.has(settlements[s]!.cell)) deaths += cull(s, r.range(0.05, 0.2));
     const ev = record(
       'eruption',
       year,
       disasterActors([...near, ...downwind]),
       [],
-      { name: disasterName('eruption', r, mount).replace(/^the /, `the ${ORDINAL[times] ?? ''}`), mountain: mount, towns: near.length + downwind.length, buried: near.length, deaths: Math.round(deaths), pop: Math.round(deaths * 4) },
+      { name: disasterName('eruption', r, mount).replace(/^the /, `the ${ORDINAL[times] ?? ''}`), mountain: mount, towns: near.length + downwind.length, buried: 0, deaths: 0, pop: 0 },
       { cell: v },
     );
+    // Count the dead and the buried from what actually happened.
+    let deaths = 0;
+    let buried = 0;
     for (const s of near) {
-      if (r.chance(0.6)) destroyTown(s, year, 'buried', ev, mount);
-      else cull(s, r.range(0.3, 0.6));
+      if (r.chance(0.6)) {
+        deaths += pop[s]!;
+        buried++;
+        destroyTown(s, year, 'buried', ev, mount);
+      } else deaths += cull(s, r.range(0.3, 0.6));
     }
+    for (const s of downwind) if (ashSet.has(settlements[s]!.cell)) deaths += cull(s, r.range(0.05, 0.2));
+    events[ev]!.facts.buried = buried;
+    events[ev]!.facts.deaths = Math.round(deaths);
+    events[ev]!.facts.pop = Math.round(deaths * 4);
     // Harvests fail under the ash for years.
     for (const s of downwind) blight[s] = { until: year + r.int(2, 4), factor: ashSet.has(settlements[s]!.cell) ? 0.5 : 0.7, cause: ev };
     scars.push({ kind: 'ash', cells: Int32Array.from(ash), from: year, to: year + 60, event: ev });

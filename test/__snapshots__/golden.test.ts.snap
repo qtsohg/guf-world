@@ -21,13 +21,13 @@ exports[`golden seeds (generator v0.6.0) > seed "deepford" is unchanged 1`] = `
   "biomes": "3caae35a",
   "climate": "373d8b72",
   "elevation": "a38cfc96",
-  "history": "66112293",
+  "history": "c3109d7e",
   "mesh": "d8e72afa",
   "peoples": "f459bc4d",
-  "regions": "f9201c38",
+  "regions": "c88db553",
   "resources": "8c29bfae",
   "rivers": "fa485c92",
-  "routes": "f105d3be",
+  "routes": "b686cbe0",
   "tectonics": "ee3b0e54",
 }
 `;

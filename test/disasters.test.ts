@@ -42,6 +42,23 @@ describe.each(worlds.map((w) => [w.settings.seed, w] as const))('world %s', (_se
     }
   });
 
+  it('counts an eruption\'s buried towns from the towns it actually destroyed', () => {
+    for (const e of h.events.filter((x) => x.type === 'eruption')) {
+      const lost = h.events.filter((x) => x.type === 'settlement.destroyed' && x.causes.includes(e.id)).length;
+      expect(Number(e.facts.buried)).toBe(lost);
+    }
+  });
+
+  it('never calls a short war that ended in a fall a long age of war', () => {
+    for (const era of h.eras.filter((x) => x.event >= 0 && h.events[x.event]!.type === 'war.declared')) {
+      const e = h.events[era.event]!;
+      const peace = h.events.find((x) => x.type === 'peace' && x.causes[0] === e.id);
+      const fell = e.actors.filter((a) => a.ref.kind === 'realm').map((a) => h.realms[a.ref.id]!.fell).filter((y): y is number => y !== null && y >= e.year);
+      const len = peace ? Number(peace.facts.years) : Math.min(h.years, ...fell) - e.year;
+      expect(len).toBeGreaterThanOrEqual(10);
+    }
+  });
+
   it('ties every scar to the disaster that made it', () => {
     for (const s of h.scars) {
       const e = h.events[s.event]!;
