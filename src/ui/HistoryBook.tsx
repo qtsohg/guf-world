@@ -1,34 +1,76 @@
-import { useContext } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import type { WorldApi } from '../gen/api';
 import { MOOD_COLOUR, MOOD_LABEL, capFirst } from './eras';
 import { EventRow, Nav, Person, Realm } from './Panels';
+
+export type BookTab = 'ages' | 'people' | 'realms' | 'disasters' | 'beasts' | 'treasures' | 'faiths';
 
 interface Props {
   api: WorldApi;
   /** The year being viewed, to mark the age it falls in. */
   year: number;
+  tab: BookTab;
+  onTab: (t: BookTab) => void;
   onClose: () => void;
   onYear: (y: number) => void;
   onTown: (id: number) => void;
   onFocus: (cell: number | null) => void;
 }
 
+const LOST = 'Still lost';
+
 /**
- * The world's history as a book (M4): its ages with their great events, the
- * people who mattered most, and the great disasters. Every line is an event.
+ * The world's history as a book (M4): one chapter each for its ages, people,
+ * realms, disasters, beasts, treasures and faiths, with a search over all of
+ * them. Pages open beside the book. Every line is an event.
  */
-export function HistoryBook({ api, year, onClose, onYear, onTown, onFocus }: Props) {
-  const book = api.historyBook();
+export function HistoryBook({ api, year, tab, onTab, onClose, onYear, onTown, onFocus }: Props) {
+  const book = useMemo(() => api.historyBook(), [api]);
+  const realms = useMemo(() => api.realms(), [api]);
   const nav = useContext(Nav);
-  const KIND: Record<string, string> = { dragon: 'dragon', giant: 'giant', troll: 'troll', hydra: 'hydra', lich: 'lich' };
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState('');
+  useEffect(() => setKind(''), [tab, api]);
   const go = (y: number) => {
     onYear(y);
     onClose();
   };
-  const town = (id: number) => {
-    onTown(id);
-    onClose();
+
+  const q = query.trim().toLowerCase();
+  const has = (...text: (string | undefined)[]) => !q || text.some((t) => t?.toLowerCase().includes(q));
+  const found = {
+    ages: book.ages.filter(({ era, highlights }) => has(era.name, era.event?.text, ...highlights.map((e) => e.text))),
+    people: book.people.filter(({ figure, best }) => has(figure.fullName, figure.people, realms[figure.realm]!.name, best.text)),
+    realms: realms.filter((r) => has(r.name, r.people, r.government)),
+    disasters: book.disasters.filter((e) => has(e.text)),
+    beasts: book.beasts.filter((b) => has(b.name, b.kind, b.slainBy?.fullName)),
+    treasures: book.artifacts.filter((a) => has(a.name, a.kind, a.where, a.maker.fullName)),
+    faiths: book.faiths.filter((f) => has(f.name, f.deity, f.domain, f.parent?.name)),
   };
+  const TABS: [BookTab, string][] = [
+    ['ages', 'Ages'],
+    ['people', 'People'],
+    ['realms', 'Realms'],
+    ['disasters', 'Disasters'],
+    ['beasts', 'Beasts'],
+    ['treasures', 'Treasures'],
+    ['faiths', 'Faiths'],
+  ];
+
+  // Quick filters inside a chapter.
+  const kinds =
+    tab === 'beasts'
+      ? [...new Set(found.beasts.map((b) => b.kind as string))].sort()
+      : tab === 'treasures'
+        ? [...(found.treasures.some((a) => a.lost) ? [LOST] : []), ...[...new Set(found.treasures.map((a) => a.kind))].sort()]
+        : tab === 'people'
+          ? [...new Set(found.people.map((p) => p.figure.people))].sort()
+          : tab === 'realms'
+            ? [...new Set(found.realms.map((r) => r.people))].sort()
+            : [];
+  // A filter the search has emptied no longer applies.
+  const only = kinds.includes(kind) ? kind : '';
+
   return (
     <div className="book" role="dialog" aria-label="History">
       <header className="book-head">
@@ -36,149 +78,177 @@ export function HistoryBook({ api, year, onClose, onYear, onTown, onFocus }: Pro
           <p className="muted">The history of</p>
           <h2>{capFirst(api.seed)}</h2>
           <p className="muted">
-            {api.years} years, {book.ages.length} ages, {api.realms().length} realms
+            {api.years} years, {book.ages.length} ages, {realms.length} realms
           </p>
         </div>
+        <input
+          className="book-search"
+          type="search"
+          placeholder="Search names and deeds"
+          aria-label="Search the history"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
         <button className="close" onClick={onClose} title="Back to the map (Esc)">
           Back to the map
         </button>
       </header>
-      <div className="book-body">
-        <section className="book-ages">
-          <h3>The ages</h3>
-          {book.ages.map(({ era, highlights }) => {
-            const now = year >= era.from && year <= era.to;
-            return (
-              <article key={era.id} className={`age${now ? ' now' : ''}`} style={{ borderLeftColor: MOOD_COLOUR[era.mood] }}>
-                <h4>
-                  {capFirst(era.name)}{' '}
-                  <button className="year-link" onClick={() => go(era.from)}>
-                    {era.from}–{era.to}
+      <nav className="book-tabs" role="tablist">
+        {TABS.map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={`${tab === id ? 'on' : ''}${found[id].length ? '' : ' none'}`} onClick={() => onTab(id)}>
+            {label} <span>{found[id].length}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="book-body" role="tabpanel">
+        {kinds.length > 1 && (
+          <div className="chips filters">
+            {['', ...kinds].map((k) => (
+              <button key={k} className={`chip${only === k ? ' on' : ''}`} onClick={() => setKind(k)}>
+                {k ? capFirst(k) : 'All'}
+              </button>
+            ))}
+          </div>
+        )}
+        {!found[tab].length && <p className="muted">{q ? `Nothing here about “${query.trim()}”.` : 'This world has none.'}</p>}
+
+        {tab === 'ages' &&
+          found.ages.map(({ era, highlights }) => (
+            <article key={era.id} className={`age${year >= era.from && year <= era.to ? ' now' : ''}`} style={{ borderLeftColor: MOOD_COLOUR[era.mood] }}>
+              <h4>
+                <button className="person" onClick={() => nav.onAge(era.id)}>
+                  {capFirst(era.name)}
+                </button>{' '}
+                <button className="year-link" onClick={() => go(era.from)}>
+                  {era.from}–{era.to}
+                </button>
+              </h4>
+              <p className="muted">
+                {capFirst(MOOD_LABEL[era.mood])}
+                {era.event ? ', which began when…' : '.'}
+              </p>
+              {era.event && <p className="age-start">{era.event.text}</p>}
+              <ul className="events">
+                {highlights
+                  .filter((e) => e.id !== era.event?.id)
+                  .map((e) => (
+                    <EventRow key={e.id} e={e} more onYear={go} onTown={onTown} onFocus={onFocus} />
+                  ))}
+              </ul>
+            </article>
+          ))}
+
+        {tab === 'people' && (
+          <ol className="cards">
+            {found.people
+              .filter((p) => !only || p.figure.people === only)
+              .map(({ figure, deeds, best }) => (
+                <li key={figure.id}>
+                  <Person api={api} id={figure.id} />
+                  <p className="muted">
+                    {figure.died !== null ? `Died ${figure.died}` : 'Still living'}, <Realm api={api} id={figure.realm} />, {deeds} deeds
+                  </p>
+                  <p>
+                    <button className="year-link" onClick={() => go(best.year)}>
+                      {best.year}
+                    </button>{' '}
+                    {best.text}
+                  </p>
+                </li>
+              ))}
+          </ol>
+        )}
+
+        {tab === 'realms' && (
+          <ul className="cards">
+            {found.realms
+              .filter((r) => !only || r.people === only)
+              .map((r) => (
+                <li key={r.id}>
+                  <Realm api={api} id={r.id} />
+                  <p className="muted">
+                    {capFirst(r.people)}, {r.founded}–{r.fell ?? 'today'}
+                  </p>
+                  <p>{capFirst(r.government)}.</p>
+                </li>
+              ))}
+          </ul>
+        )}
+
+        {tab === 'disasters' && (
+          <ul className="events">
+            {found.disasters.map((e) => (
+              <EventRow key={e.id} e={e} more onYear={go} onTown={onTown} onFocus={onFocus} />
+            ))}
+          </ul>
+        )}
+
+        {tab === 'beasts' && (
+          <ul className="cards">
+            {found.beasts
+              .filter((b) => !only || b.kind === only)
+              .map((b) => (
+                <li key={b.id}>
+                  <button className="person" onClick={() => nav.onBeast(b.id)}>
+                    {b.name}
                   </button>
-                </h4>
+                  <p className="muted">
+                    {capFirst(b.kind)}, {b.arrived}–{b.died ?? 'today'}
+                    {b.raids ? `, ${b.raids} ${b.raids === 1 ? 'raid' : 'raids'}, ${b.kills.toLocaleString('en-GB')} dead` : ''}
+                  </p>
+                  <p>
+                    {b.slainBy ? (
+                      <>
+                        Slain by <Person api={api} id={b.slainBy.id} /> in {b.died}.
+                      </>
+                    ) : b.died !== null ? (
+                      `Died old and unslain in ${b.died}.`
+                    ) : (
+                      'Still lairs in the wild.'
+                    )}
+                  </p>
+                </li>
+              ))}
+          </ul>
+        )}
+
+        {tab === 'treasures' && (
+          <ul className="cards">
+            {found.treasures
+              .filter((a) => !only || (only === LOST ? a.lost : a.kind === only))
+              .map((a) => (
+                <li key={a.id} className={a.lost ? 'lost' : ''}>
+                  <button className="person" onClick={() => nav.onArtifact(a.id)}>
+                    {capFirst(a.name)}
+                  </button>
+                  <p className="muted">
+                    {capFirst(a.kind)}, made in {a.made} by <Person api={api} id={a.maker.id} />
+                  </p>
+                  <p className="where">{capFirst(a.where)}.</p>
+                </li>
+              ))}
+          </ul>
+        )}
+
+        {tab === 'faiths' && (
+          <ul className="cards">
+            {found.faiths.map((f) => (
+              <li key={f.id}>
+                <strong>{capFirst(f.name)}</strong>
                 <p className="muted">
-                  {capFirst(MOOD_LABEL[era.mood])}
-                  {era.event ? ', which began when…' : '.'}
+                  {capFirst(f.deity)}, god of {f.domain}; {f.temples} {f.temples === 1 ? 'temple' : 'temples'}
                 </p>
-                {era.event && <p className="age-start">{era.event.text}</p>}
-                <ul className="events">
-                  {highlights
-                    .filter((e) => e.id !== era.event?.id)
-                    .map((e) => (
-                      <EventRow key={e.id} e={e} onYear={go} onTown={town} onFocus={onFocus} />
-                    ))}
-                </ul>
-              </article>
-            );
-          })}
-        </section>
-        <section className="book-side">
-          <h3>Notable people</h3>
-          <ol className="people">
-            {book.people.map(({ figure, deeds, best }) => (
-              <li key={figure.id}>
-                <Person api={api} id={figure.id} />
-                <span className="muted">
-                  {' '}
-                  {figure.died !== null ? `died ${figure.died}` : 'still living'}, <Realm api={api} id={figure.realm} />, {deeds} deeds
-                </span>
-                <p className="known">
-                  Known for:{' '}
-                  <button className="year-link" onClick={() => go(best.year)}>
-                    {best.year}
-                  </button>{' '}
-                  {best.text}
+                <p>
+                  {f.parent ? `Broke from ${f.parent.name} in ` : 'Founded in '}
+                  <button className="year-link" onClick={() => go(f.founded)}>
+                    {f.founded}
+                  </button>
+                  .
                 </p>
               </li>
             ))}
-          </ol>
-          {!!book.disasters.length && (
-            <>
-              <h3>Great disasters</h3>
-              <ul className="events">
-                {book.disasters.map((e) => (
-                  <EventRow key={e.id} e={e} onYear={go} onTown={town} onFocus={onFocus} />
-                ))}
-              </ul>
-            </>
-          )}
-          {book.beasts.length > 0 && (
-            <>
-              <h3>Beasts</h3>
-              <ul className="plain things">
-                {book.beasts.map((b) => (
-                  <li key={b.id}>
-                    <button className="person" onClick={() => nav.onBeast(b.id)}>
-                      {b.name}
-                    </button>{' '}
-                    <span className="muted">
-                      {KIND[b.kind]}, {b.arrived}–{b.died ?? ''}
-                      {b.raids ? `, ${b.raids} raids` : ''}
-                    </span>
-                    <br />
-                    <span className="known">
-                      {b.slainBy ? (
-                        <>
-                          Slain by <Person api={api} id={b.slainBy.id} /> in {b.died}.
-                        </>
-                      ) : b.died !== null ? (
-                        `Died old and unslain in ${b.died}.`
-                      ) : (
-                        'Still lairs in the wild.'
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          {book.artifacts.length > 0 && (
-            <>
-              <h3>Treasures</h3>
-              <ul className="plain things">
-                {book.artifacts.map((a) => (
-                  <li key={a.id} className={a.lost ? 'lost' : ''}>
-                    <button className="person" onClick={() => nav.onArtifact(a.id)}>
-                      {capFirst(a.name)}
-                    </button>{' '}
-                    <span className="muted">
-                      {a.kind}, made {a.made}
-                    </span>
-                    <br />
-                    <span className="known">{capFirst(a.where)}.</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          {book.faiths.length > 0 && (
-            <>
-              <h3>Faiths</h3>
-              <ul className="plain things">
-                {book.faiths.map((f) => (
-                  <li key={f.id}>
-                    <strong>{capFirst(f.name)}</strong>{' '}
-                    <span className="muted">
-                      {f.deity}, god of {f.domain}; {f.temples} {f.temples === 1 ? 'temple' : 'temples'}
-                    </span>
-                    {f.parent && (
-                      <>
-                        <br />
-                        <span className="known">
-                          Broke from {f.parent.name} in{' '}
-                          <button className="year-link" onClick={() => go(f.founded)}>
-                            {f.founded}
-                          </button>
-                          .
-                        </span>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </section>
+          </ul>
+        )}
       </div>
     </div>
   );

@@ -3,9 +3,11 @@ import { worldApi, type SettlementState, type WorldApi } from '../gen/api';
 import { CELL_OPTIONS, type Settings } from '../gen/settings';
 import { generator } from '../worker/client';
 import { DEBUG_LAYERS, type DebugLayer } from '../render/debug';
-import { MapView, type MapStyle } from './MapView';
-import { HistoryBook } from './HistoryBook';
-import { ArtifactPanel, BeastPanel, FigurePanel, Nav, RealmPanel, RegionPanel, TownPanel, YearPanel } from './Panels';
+import type { MapShow } from '../render/atlasYear';
+import { MapKey } from './MapKey';
+import { MapView, type MapStyle, type PickKind } from './MapView';
+import { HistoryBook, type BookTab } from './HistoryBook';
+import { ArtifactPanel, BeastPanel, EraPanel, EventPanel, FigurePanel, Nav, RealmPanel, RegionPanel, TownPanel, YearPanel } from './Panels';
 import { Timeline } from './Timeline';
 import { WorldSetup } from './WorldSetup';
 import { hashFromState, stateFromHash } from './url';
@@ -16,6 +18,22 @@ function randomSeed(): string {
   // UI-only convenience: picking a new seed is not generation, so Math.random is fine here.
   const w = WORDS[Math.floor(Math.random() * WORDS.length)];
   return `${w}-${Math.floor(Math.random() * 10_000)}`;
+}
+
+const SHOW_KEY = 'guf-world.map-show';
+const SHOW_ALL: MapShow = { realms: true, towns: 'auto', ruins: true, battles: true, lairs: true };
+
+/** The map key's switches, remembered between visits. */
+function loadShow(): MapShow {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SHOW_KEY) ?? '{}') as Partial<MapShow> | null;
+    const out = { ...SHOW_ALL };
+    for (const k of ['realms', 'ruins', 'battles', 'lairs'] as const) if (typeof saved?.[k] === 'boolean') out[k] = saved[k];
+    if (saved?.towns === 'all' || saved?.towns === 'none') out.towns = saved.towns;
+    return out;
+  } catch {
+    return SHOW_ALL;
+  }
 }
 
 export function App() {
@@ -38,66 +56,63 @@ export function App() {
   const [debugLayer, setDebugLayer] = useState<DebugLayer>(
     DEBUG_LAYERS.includes(initial.layer as DebugLayer) ? (initial.layer as DebugLayer) : 'elevation',
   );
+  const [event, setEventRaw] = useState<number | null>(initial.event);
+  const [age, setAgeRaw] = useState<number | null>(initial.age);
+  const [bookTab, setBookTab] = useState<BookTab>('ages');
+  const [show, setShow] = useState<MapShow>(loadShow);
+  useEffect(() => {
+    try {
+      localStorage.setItem(SHOW_KEY, JSON.stringify(show));
+    } catch {
+      // Private windows may refuse storage; the switches then last until a refresh.
+    }
+  }, [show]);
   // One page at a time: opening a town, region, realm or person closes the others.
-  const closeAll = useCallback(() => {
+  // The History book stays open beside it, so you can go on browsing.
+  const closePages = useCallback(() => {
     setTownRaw(null);
     setRegionRaw(null);
     setRealmRaw(null);
     setFigureRaw(null);
     setBeastRaw(null);
     setArtifactRaw(null);
-    setBook(false);
+    setEventRaw(null);
+    setAgeRaw(null);
   }, []);
-  const setTown = useCallback(
-    (t: number | null) => {
-      closeAll();
-      setTownRaw(t);
+  const closeAll = useCallback(() => {
+    closePages();
+    setBook(false);
+  }, [closePages]);
+  const opener = useCallback(
+    (set: (id: number | null) => void) => (id: number | null) => {
+      closePages();
+      set(id);
     },
-    [closeAll],
+    [closePages],
   );
-  const setRegion = useCallback(
-    (r: number | null) => {
-      closeAll();
-      setRegionRaw(r);
-    },
-    [closeAll],
-  );
-  const setRealm = useCallback(
-    (r: number | null) => {
-      closeAll();
-      setRealmRaw(r);
-    },
-    [closeAll],
-  );
-  const setFigure = useCallback(
-    (f: number | null) => {
-      closeAll();
-      setFigureRaw(f);
-    },
-    [closeAll],
-  );
-  const setBeast = useCallback(
-    (b: number | null) => {
-      closeAll();
-      setBeastRaw(b);
-    },
-    [closeAll],
-  );
-  const setArtifact = useCallback(
-    (a: number | null) => {
-      closeAll();
-      setArtifactRaw(a);
-    },
-    [closeAll],
-  );
+  const setTown = useMemo(() => opener(setTownRaw), [opener]);
+  const setRegion = useMemo(() => opener(setRegionRaw), [opener]);
+  const setRealm = useMemo(() => opener(setRealmRaw), [opener]);
+  const setFigure = useMemo(() => opener(setFigureRaw), [opener]);
+  const setBeast = useMemo(() => opener(setBeastRaw), [opener]);
+  const setArtifact = useMemo(() => opener(setArtifactRaw), [opener]);
+  const setEvent = useMemo(() => opener(setEventRaw), [opener]);
+  const setAge = useMemo(() => opener(setAgeRaw), [opener]);
   const nav = useMemo(
     () => ({
-      onRealm: (id: number) => setRealm(id),
-      onFigure: (id: number) => setFigure(id),
-      onBeast: (id: number) => setBeast(id),
-      onArtifact: (id: number) => setArtifact(id),
+      onRealm: setRealm,
+      onFigure: setFigure,
+      onBeast: setBeast,
+      onArtifact: setArtifact,
+      onAge: setAge,
+      onEvent: setEvent,
     }),
-    [setRealm, setFigure, setBeast, setArtifact],
+    [setRealm, setFigure, setBeast, setArtifact, setAge, setEvent],
+  );
+  const pick = useCallback(
+    (kind: PickKind, id: number | null) =>
+      ({ town: setTown, region: setRegion, realm: setRealm, beast: setBeast, battle: setEvent })[kind](id),
+    [setTown, setRegion, setRealm, setBeast, setEvent],
   );
   const [focusCell, setFocusCell] = useState<number | null>(null);
   const [hover, setHover] = useState<{ cell: number | null; town: SettlementState | null; region: number | null }>({
@@ -133,9 +148,9 @@ export function App() {
   // Keep the URL shareable.
   useEffect(() => {
     if (!api) return;
-    const hash = hashFromState({ settings, year, town, region, realm, figure, beast, artifact, book, style, layer: debugLayer });
+    const hash = hashFromState({ settings, year, town, region, realm, figure, beast, artifact, event, age, book, style, layer: debugLayer });
     if (location.hash !== hash) history.replaceState(null, '', hash);
-  }, [api, settings, year, town, region, realm, figure, beast, artifact, book, style, debugLayer]);
+  }, [api, settings, year, town, region, realm, figure, beast, artifact, event, age, book, style, debugLayer]);
 
   // Follow share links and hand-edited hashes.
   useEffect(() => {
@@ -150,6 +165,8 @@ export function App() {
       setFigureRaw(next.figure);
       setBeastRaw(next.beast);
       setArtifactRaw(next.artifact);
+      setEventRaw(next.event);
+      setAgeRaw(next.age);
       setBook(next.book);
       setStyle(next.style);
       if (DEBUG_LAYERS.includes(next.layer as DebugLayer)) setDebugLayer(next.layer as DebugLayer);
@@ -190,6 +207,9 @@ export function App() {
   const beastPage = api && validId(beast, api.summary().beasts) ? api.beastPage(beast) : null;
   const artifactPage = api && validId(artifact, api.summary().artifacts) ? api.artifactPage(artifact) : null;
 
+  const eventPage = api && validId(event, api.summary().events) ? api.eventPage(event) : null;
+  const eraPage = api && validId(age, api.summary().eras) ? api.eraPage(age) : null;
+
   return (
     <div className="app">
       <header className="bar">
@@ -213,7 +233,7 @@ export function App() {
             type="button"
             title="Same land, new history"
             onClick={() => {
-              setTownRaw(null);
+              closeAll();
               setSettings((s) => ({ ...s, historySeed: randomSeed() }));
             }}
           >
@@ -291,22 +311,28 @@ export function App() {
               debugLayer={debugLayer}
               selected={town}
               selectedRegion={region}
+              selectedRealm={realmPage?.exists ? realm : null}
               focusCell={focusCell}
-              onSelect={(id) => setTown(id)}
-              onSelectRegion={(id) => setRegion(id)}
+              show={show}
+              onPick={pick}
               onHover={(cell, t, r) => setHover({ cell, town: t, region: r })}
             />
           )}
+          {api && !book && style !== 'debug' && <MapKey show={show} onShow={setShow} />}
           {api && book && (
             <Nav.Provider value={nav}>
-              <HistoryBook api={api} year={shownYear} onClose={() => setBook(false)} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
+              <HistoryBook api={api} year={shownYear} tab={bookTab} onTab={setBookTab} onClose={() => setBook(false)} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
             </Nav.Provider>
           )}
         </section>
         <aside className="side">
           <Nav.Provider value={nav}>
           {api &&
-            (beastPage ? (
+            (eraPage ? (
+              <EraPanel api={api} page={eraPage} year={shownYear} onBack={() => setAge(null)} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
+            ) : eventPage ? (
+              <EventPanel api={api} page={eventPage} year={shownYear} onBack={() => setEvent(null)} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
+            ) : beastPage ? (
               <BeastPanel api={api} page={beastPage} year={shownYear} onBack={() => setBeast(null)} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
             ) : artifactPage ? (
               <ArtifactPanel api={api} page={artifactPage} year={shownYear} onBack={() => setArtifact(null)} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
@@ -348,7 +374,7 @@ export function App() {
         </aside>
       </main>
 
-      {api && <Timeline api={api} year={shownYear} onYear={setYear} onStep={step} />}
+      {api && <Timeline api={api} year={shownYear} onYear={setYear} age={eraPage ? age : null} onAge={setAge} onStep={step} />}
 
       <footer className="info">{api && <HoverInfo api={api} year={shownYear} cell={hover.cell} town={hover.town} region={hover.region} />}</footer>
     </div>

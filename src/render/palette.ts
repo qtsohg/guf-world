@@ -1,4 +1,4 @@
-import { Biome } from '../gen/api';
+import { Biome, type WorldApi } from '../gen/api';
 
 /** Flat M1 colours: muted, natural, after the Faerûn map (the Atlas style replaces these in M2). */
 export const BIOME_COLOUR: Record<number, [number, number, number]> = {
@@ -23,10 +23,43 @@ export const BIOME_COLOUR: Record<number, [number, number, number]> = {
   [Biome.TropicalRainforest]: [86, 132, 80],
 };
 
-/** Realm colours, by realm id. */
-export const REALM_COLOURS = [
-  '#b5452c', '#2f5d8a', '#8a6a1a', '#6b3f86', '#2e7a5a', '#a2335f',
-  '#4c6b1f', '#9a5a12', '#36708f', '#7a2a2a', '#4a4a8a', '#6a7a20',
+/** Realm colours: hues well apart, so neighbours read as different at a glance. */
+const REALM_COLOURS = [
+  '#b5452c', '#2f6fa8', '#c79a1e', '#7a4a9a', '#2e8a62', '#c2527f', '#6f8f22',
+  '#d07a2a', '#2b9aa3', '#8a5a3a', '#4f52a8', '#a83a5a', '#5f7a86', '#9a8a4a',
 ];
 
-export const realmColour = (id: number) => REALM_COLOURS[id % REALM_COLOURS.length]!;
+const colourCache = new WeakMap<WorldApi, string[]>();
+
+/**
+ * One colour per realm, fixed for the whole history. Realms that lived at the
+ * same time avoid each other's colour, and near ones most of all.
+ */
+function assignColours(api: WorldApi): string[] {
+  const realms = api.realms();
+  const seats = api.settlementsAt(api.years - 1);
+  const cellOf = new Map(seats.map((s) => [s.id, s.cell]));
+  const at = realms.map((r) => api.cellCenter(cellOf.get(r.capital) ?? 0));
+  const chosen: number[] = [];
+  realms.forEach((r, i) => {
+    const cost = REALM_COLOURS.map(() => 0);
+    for (let j = 0; j < i; j++) {
+      const q = realms[j]!;
+      if ((q.fell ?? Infinity) <= r.founded || (r.fell ?? Infinity) <= q.founded) continue;
+      const d = Math.hypot(at[i]![0] - at[j]![0], at[i]![1] - at[j]![1]);
+      cost[chosen[j]!]! += 1 + 4 * Math.exp(-d / 700);
+    }
+    let best = 0;
+    cost.forEach((c, k) => {
+      if (c < cost[best]! - 1e-9) best = k;
+    });
+    chosen.push(best);
+  });
+  return chosen.map((k) => REALM_COLOURS[k]!);
+}
+
+export function realmColour(api: WorldApi, id: number): string {
+  let list = colourCache.get(api);
+  if (!list) colourCache.set(api, (list = assignColours(api)));
+  return list[id] ?? '#777777';
+}

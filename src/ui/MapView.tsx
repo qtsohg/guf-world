@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SettlementState, WorldApi } from '../gen/api';
 import { drawAtlasBase } from '../render/atlas';
-import { drawAtlasYear } from '../render/atlasYear';
+import { drawAtlasYear, washForPolitical, type AtlasDrawn, type MapHit, type MapShow } from '../render/atlasYear';
 import { drawDebug, type DebugLayer } from '../render/debug';
-import { drawRealms, drawSettlements, drawTerrain } from '../render/flatMap';
+import { drawSettlements } from '../render/flatMap';
 import { fitView, toScreen, toWorld, type View } from '../render/view';
 
 export type MapStyle = 'atlas' | 'political' | 'debug';
+
+export type PickKind = MapHit['kind'] | 'region';
 
 interface Props {
   api: WorldApi;
@@ -15,9 +17,10 @@ interface Props {
   debugLayer: DebugLayer;
   selected: number | null;
   selectedRegion: number | null;
+  selectedRealm: number | null;
   focusCell: number | null;
-  onSelect: (settlement: number | null) => void;
-  onSelectRegion: (region: number | null) => void;
+  show: MapShow;
+  onPick: (kind: PickKind, id: number | null) => void;
   onHover: (cell: number | null, settlement: SettlementState | null, region: number | null) => void;
 }
 
@@ -33,24 +36,52 @@ interface Base {
 
 const MAX_ZOOM = 14;
 
+/** The small label by the pointer: what this is, and whose. */
+function describe(api: WorldApi, year: number, u: { cell: number | null; s: SettlementState | null; hit: MapHit | null; region: number | null }): [string, string] | null {
+  const realmName = (id: number) => (id >= 0 ? api.realms()[id]!.name : 'no realm');
+  if (u.s) {
+    const s = u.s;
+    if (s.tier === 'ruin') return [s.name, 'A ruin. Click to read what happened'];
+    return [s.name, `${s.capital ? `Seat of the ${realmName(s.realm)}` : `${s.tier[0]!.toUpperCase() + s.tier.slice(1)} in the ${realmName(s.realm)}`}, ${s.population.toLocaleString('en-GB')} people`];
+  }
+  if (u.hit?.kind === 'realm') {
+    const r = api.realms()[u.hit.id]!;
+    return [r.name, `A realm of ${r.people}. Click to read about it`];
+  }
+  if (u.hit?.kind === 'battle') {
+    const e = api.event(u.hit.id);
+    return [`A battlefield, ${e.year}`, e.text];
+  }
+  if (u.hit?.kind === 'beast') {
+    const b = api.beast(u.hit.id);
+    return [b.name, `The lair of a ${b.kind}`];
+  }
+  if (u.cell === null) return null;
+  const name = u.region !== null ? api.regions()[u.region]!.name.replace(/^the /, 'The ') : '';
+  const owner = api.territoryAt(year)[u.cell]!;
+  if (owner >= 0) return [realmName(owner), name];
+  return name ? [name, ''] : null;
+}
+
 /**
  * The map. Everything that doesn't change with the year is drawn once per
  * view into a cached bitmap; while panning or zooming that bitmap is moved
  * and scaled, and redrawn sharp once the gesture rests.
  */
 export function MapView(props: Props) {
-  const { api, year, style, debugLayer, selected, selectedRegion, focusCell, onSelect, onSelectRegion, onHover } = props;
+  const { api, year, style, debugLayer, selected, selectedRegion, selectedRealm, focusCell, show, onPick, onHover } = props;
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const base = useRef<Base | null>(null);
   const view = useRef<View | null>(null);
   const fit = useRef<View | null>(null);
-  const drawn = useRef<SettlementState[]>([]);
+  const drawn = useRef<AtlasDrawn>({ towns: [], hits: [] });
   const settle = useRef<number | undefined>(undefined);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [tick, setTick] = useState(0);
   const [hoverRegion, setHoverRegion] = useState<number | null>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; title: string; text: string } | null>(null);
 
   useEffect(() => {
     const ro = new ResizeObserver(([entry]) => {
@@ -77,11 +108,12 @@ export function MapView(props: Props) {
       off.height = size.h * dpr;
       const ctx = off.getContext('2d')!;
       const t0 = performance.now();
-      if (style === 'atlas') drawAtlasBase(ctx, api, v, size.w, size.h, dpr);
-      else {
+      if (style === 'debug') {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        if (style === 'political') drawTerrain(ctx, api, v);
-        else drawDebug(ctx, api, v, debugLayer);
+        drawDebug(ctx, api, v, debugLayer);
+      } else {
+        drawAtlasBase(ctx, api, v, size.w, size.h, dpr);
+        if (style === 'political') washForPolitical(ctx, api, v, dpr);
       }
       if (import.meta.env.DEV) console.debug(`map base ${style}: ${(performance.now() - t0).toFixed(0)} ms`);
       return { api, style, layer: debugLayer, w: size.w, h: size.h, view: { ...v }, canvas: off };
@@ -115,13 +147,12 @@ export function MapView(props: Props) {
     ctx.drawImage(b!.canvas, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    if (style === 'atlas') {
-      drawn.current = drawAtlasYear(ctx, api, v, { year, selected, focusCell, hoverRegion, selectedRegion, zoom: v.scale / (fit.current?.scale ?? v.scale) }, size.w, size.h, dpr);
-    } else if (style === 'political') {
-      drawRealms(ctx, api, v, year);
-      drawn.current = drawSettlements(ctx, api, v, { year, hoverCell: null, selected, focusCell });
+    if (style === 'debug') {
+      drawn.current = { towns: drawSettlements(ctx, api, v, { year, hoverCell: null, selected, focusCell }), hits: [] };
     } else {
-      drawn.current = drawSettlements(ctx, api, v, { year, hoverCell: null, selected, focusCell });
+      const zoom = v.scale / (fit.current?.scale ?? v.scale);
+      const political = style === 'political';
+      drawn.current = drawAtlasYear(ctx, api, v, { year, selected, focusCell, hoverRegion: political ? null : hoverRegion, selectedRegion, selectedRealm, zoom, political, show }, size.w, size.h, dpr);
     }
 
     if (moved) {
@@ -132,7 +163,7 @@ export function MapView(props: Props) {
         setTick((t) => t + 1);
       }, 160);
     }
-  }, [api, size, year, style, debugLayer, selected, selectedRegion, focusCell, hoverRegion, tick, buildBase]);
+  }, [api, size, year, style, debugLayer, selected, selectedRegion, selectedRealm, show, focusCell, hoverRegion, tick, buildBase]);
 
   /** Keep the map on screen and the zoom within bounds. */
   const clampView = (v: View): View => {
@@ -169,13 +200,13 @@ export function MapView(props: Props) {
     return () => c.removeEventListener('wheel', onWheel);
   });
 
-  /** The settlement under the pointer, if any (within a few pixels). */
-  const pick = (px: number, py: number): SettlementState | null => {
+  /** The settlement under the pointer, if any, within a few pixels. */
+  const pick = (px: number, py: number, radius: number): SettlementState | null => {
     const v = view.current;
     if (!v) return null;
     let best: SettlementState | null = null;
-    let bestD = 9 * 9;
-    for (const s of drawn.current) {
+    let bestD = radius * radius;
+    for (const s of drawn.current.towns) {
       const [x, y] = toScreen(v, ...api.cellCenter(s.cell));
       const d = (x - px) ** 2 + (y - py) ** 2;
       if (d < bestD) {
@@ -196,9 +227,21 @@ export function MapView(props: Props) {
     const [x, y] = toWorld(v, px, py);
     const inside = x >= 0 && y >= 0 && x <= api.size.widthKm && y <= api.size.heightKm;
     const cell = inside ? api.cellAt(x, y) : null;
-    const s = pick(px, py);
-    const region = cell !== null && !s ? api.layers().regionOf[cell]! : null;
-    return { cell, s, region };
+    // A realm's big name wins over the dots it covers; then a symbol right under
+    // the pointer, then other names and marks, then a symbol close by.
+    let hit: MapHit | null = null;
+    for (const h of drawn.current.hits) if (px >= h.x0 && px <= h.x1 && py >= h.y0 && py <= h.y1) hit = h;
+    let s = hit?.kind === 'realm' ? null : pick(px, py, 5);
+    if (s) hit = null;
+    if (hit?.kind === 'town') {
+      const id = hit.id;
+      s = drawn.current.towns.find((t) => t.id === id) ?? null;
+      hit = null;
+    }
+    // On the political map the land itself is worth clicking, so towns reach less far.
+    if (!s && !hit) s = pick(px, py, style === 'political' ? 6 : 9);
+    const region = cell !== null && !s && !hit ? api.layers().regionOf[cell]! : null;
+    return { cell, s, hit, region };
   };
 
   return (
@@ -223,11 +266,15 @@ export function MapView(props: Props) {
               d.y = py;
               e.currentTarget.style.cursor = 'grabbing';
               setTick((t) => t + 1);
+              setTip(null);
               return;
             }
           }
-          const { cell, s, region } = under(px, py);
-          e.currentTarget.style.cursor = s || region !== null ? 'pointer' : 'grab';
+          const u = under(px, py);
+          const { cell, s, hit, region } = u;
+          e.currentTarget.style.cursor = s || hit || region !== null ? 'pointer' : 'grab';
+          const about = describe(api, year, u);
+          setTip(about && { x: px, y: py, title: about[0], text: about[1] });
           if (style === 'atlas' && region !== hoverRegion) setHoverRegion(region);
           onHover(cell, s, region);
         }}
@@ -236,12 +283,17 @@ export function MapView(props: Props) {
           drag.current = null;
           if (!d || d.moved) return;
           const [px, py] = local(e);
-          const { s, region } = under(px, py);
-          if (s) onSelect(s.id);
-          else onSelectRegion(region);
+          const { cell, s, hit, region } = under(px, py);
+          const owner = cell === null ? -1 : api.territoryAt(year)[cell]!;
+          if (s) onPick('town', s.id);
+          else if (hit) onPick(hit.kind, hit.id);
+          // On the political map the land stands for its realm.
+          else if (style === 'political' && owner >= 0) onPick('realm', owner);
+          else onPick('region', region);
         }}
         onPointerLeave={() => {
           setHoverRegion(null);
+          setTip(null);
           onHover(null, null, null);
         }}
         onDoubleClick={(e) => {
@@ -249,6 +301,18 @@ export function MapView(props: Props) {
           zoomAt(px, py, e.shiftKey ? 0.5 : 2);
         }}
       />
+      {tip && (
+        <div
+          className="map-tip"
+          style={{
+            ...(tip.x > size.w - 280 ? { right: size.w - tip.x + 12 } : { left: tip.x + 14 }),
+            ...(tip.y > size.h - 110 ? { bottom: size.h - tip.y + 10 } : { top: tip.y + 16 }),
+          }}
+        >
+          <strong>{tip.title}</strong>
+          {tip.text && <span>{tip.text}</span>}
+        </div>
+      )}
       <div className="zoom">
         <button title="Zoom in" onClick={() => zoomAt(size.w / 2, size.h / 2, 1.6)}>
           +

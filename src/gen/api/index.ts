@@ -70,6 +70,10 @@ export interface WorldApi {
   battlefieldsAt(year: number, max?: number): EventView[];
   /** Ages of history, for the timeline bands and the History page (M4). */
   eras(): EraView[];
+  /** One age: its great events, its people, and what it came to in numbers. */
+  eraPage(id: number): EraPage;
+  /** One event with what led to it and what came of it. */
+  eventPage(id: number): EventPage;
   /** Land marked by disasters and still marked in a year: ash, burnt woods, craters. */
   scarsAt(year: number): ScarView[];
   /** The world's history as a book: ages with their great events, notable people, great disasters. */
@@ -213,6 +217,30 @@ export interface EraView {
   event: EventView | null;
 }
 
+export interface EraPage {
+  era: EraView;
+  highlights: EventView[];
+  /** The people who shaped it, ranked by what they did in it. */
+  people: NotableFigure[];
+  realmsRose: RealmInfo[];
+  realmsFell: RealmInfo[];
+  counts: { wars: number; battles: number; disasters: number; founded: number; ruined: number };
+}
+
+export interface EventPage {
+  event: EventView;
+  /** The recorded events that led to it. */
+  causes: EventView[];
+  /** What it led to, biggest first (at most 12), in time order. */
+  effects: EventView[];
+}
+
+export interface NotableFigure {
+  figure: FigureView;
+  deeds: number;
+  best: EventView;
+}
+
 export interface ScarView {
   kind: 'ash' | 'burnt' | 'crater';
   cells: Int32Array;
@@ -225,8 +253,8 @@ export interface ScarView {
 export interface HistoryBook {
   ages: { era: EraView; highlights: EventView[] }[];
   /** Ranked by the weight of what they did. */
-  people: { figure: FigureView; deeds: number; best: EventView }[];
-  /** The great disasters, in time order. */
+  people: NotableFigure[];
+  /** The great disasters (up to 40), in time order. */
   disasters: EventView[];
   /** Notable things: beasts, treasures and faiths. */
   beasts: BeastView[];
@@ -388,6 +416,8 @@ export interface SettlementPage {
   census: { year: number; population: number }[];
   /** Its temple in the year, if it has one. */
   temple: { faith: FaithView; since: number; event: EventView } | null;
+  /** What ended it, if it lies in ruins in the year. */
+  ruined: { year: number; event: EventView; causes: EventView[]; peak: number } | null;
 }
 
 export interface WorldSummary {
@@ -403,6 +433,7 @@ export interface WorldSummary {
   figures: number;
   beasts: number;
   artifacts: number;
+  eras: number;
   events: number;
   timingsMs: Record<string, number>;
 }
@@ -696,6 +727,45 @@ export function worldApi(world: World): WorldApi {
     };
   };
 
+  const DISASTERS = new Set<EventType>(['eruption', 'earthquake', 'tsunami', 'flood', 'plague', 'wildfire', 'winter', 'star.fell']);
+
+  /** The great events of an age, at most two of a kind so it reads as more than a list of foundings. */
+  const eraHighlights = (era: { from: number; to: number }, max: number): EventView[] => {
+    const perType = new Map<EventType, number>();
+    return h.events
+      .filter((e) => e.year >= era.from && e.year <= era.to && e.type !== 'figure.died' && e.type !== 'trade.established')
+      .sort((a, b) => b.importance - a.importance || a.id - b.id)
+      .filter((e) => {
+        const k = perType.get(e.type) ?? 0;
+        perType.set(e.type, k + 1);
+        return k < 2;
+      })
+      .slice(0, max)
+      .sort((a, b) => a.year - b.year || a.id - b.id)
+      .map(view);
+  };
+
+  /** People ranked by the weight of what they did in a span of years. */
+  const notablePeople = (from: number, to: number, max: number): NotableFigure[] =>
+    h.figures
+      .map((f) => {
+        const list = (eventsByFigure.get(f.id) ?? []).filter((e) => e.year >= from && e.year <= to && e.type !== 'figure.died' && e.type !== 'ruler.died');
+        // Diminishing returns within a kind of deed, so forty battles don't outweigh a crown and a war.
+        const byType = new Map<string, number[]>();
+        for (const e of list) byType.set(e.type, [...(byType.get(e.type) ?? []), e.importance]);
+        let score = 0;
+        for (const v of byType.values()) {
+          v.sort((a, b) => b - a);
+          score += v[0]! + 0.25 * v.slice(1).reduce((a, b) => a + b, 0);
+        }
+        const best = list.slice().sort((a, b) => b.importance - a.importance || a.id - b.id)[0];
+        return { f, score, list, best };
+      })
+      .filter((x) => x.best && x.list.length >= 2)
+      .sort((a, b) => b.score - a.score || a.f.id - b.f.id)
+      .slice(0, max)
+      .map((x) => ({ figure: figureView(x.f.id), deeds: x.list.length, best: view(x.best!) }));
+
   return {
     version: world.generatorVersion,
     seed: world.settings.seed,
@@ -822,6 +892,17 @@ export function worldApi(world: World): WorldApi {
         owners,
         keyMoments: key.map(view),
         census,
+        ruined: (() => {
+          if (s.ruined === null || s.ruined > year) return null;
+          const end = touching.filter((e) => (e.type === 'settlement.razed' || e.type === 'settlement.destroyed') && e.place?.settlement === id).at(-1);
+          if (!end) return null;
+          return {
+            year: s.ruined,
+            event: view(end),
+            causes: end.causes.filter((c) => c >= 0).map((c) => view(h.events[c]!)),
+            peak: Math.max(Number(end.facts.pop ?? 0), ...census.map((c) => c.population)),
+          };
+        })(),
         temple: (() => {
           const t = s.temple.filter((x) => x.year <= year).at(-1);
           return t && state && state.tier !== 'ruin' ? { faith: faithView(t.faith), since: t.year, event: view(h.events[t.event]!) } : null;
@@ -976,6 +1057,38 @@ export function worldApi(world: World): WorldApi {
       return out;
     },
     eras: eraViews,
+    eraPage(id) {
+      const era = eraViews()[id]!;
+      const inside = (y: number | null) => y !== null && y >= era.from && y <= era.to;
+      const events = h.events.filter((e) => inside(e.year));
+      return {
+        era,
+        highlights: eraHighlights(era, 12),
+        people: notablePeople(era.from, era.to, 6),
+        realmsRose: h.realms.filter((r) => inside(r.founded)).map((r) => realmInfo(r.id)),
+        realmsFell: h.realms.filter((r) => inside(r.fell)).map((r) => realmInfo(r.id)),
+        counts: {
+          wars: events.filter((e) => e.type === 'war.declared').length,
+          battles: events.filter((e) => e.type === 'battle').length,
+          disasters: events.filter((e) => DISASTERS.has(e.type)).length,
+          founded: h.settlements.filter((s) => inside(s.founded)).length,
+          ruined: h.settlements.filter((s) => inside(s.ruined)).length,
+        },
+      };
+    },
+    eventPage(id) {
+      const e = h.events[id]!;
+      return {
+        event: view(e),
+        causes: e.causes.filter((c) => c >= 0 && c < h.events.length).map((c) => view(h.events[c]!)),
+        effects: h.events
+          .filter((x) => x.causes.includes(id))
+          .sort((a, b) => b.importance - a.importance || a.id - b.id)
+          .slice(0, 12)
+          .sort((a, b) => a.id - b.id)
+          .map(view),
+      };
+    },
     beast: beastView,
     beastPage(id) {
       return {
@@ -1001,40 +1114,12 @@ export function worldApi(world: World): WorldApi {
         .map((x) => ({ kind: x.kind, cells: x.cells, from: x.from, healed: x.to === null ? 0 : (year - x.from) / (x.to - x.from), event: x.event }));
     },
     historyBook() {
-      const ages = eraViews().map((era) => ({
-        era,
-        highlights: h.events
-          .filter((e) => e.year >= era.from && e.year <= era.to && e.type !== 'figure.died' && e.type !== 'trade.established')
-          .sort((a, b) => b.importance - a.importance || a.id - b.id)
-          // At most two of a kind, so an age reads as more than a list of foundings.
-          .filter((e, _, all) => all.filter((x) => x.type === e.type && x.importance >= e.importance && x.id !== e.id && (x.importance > e.importance || x.id < e.id)).length < 2)
-          .slice(0, 6)
-          .sort((a, b) => a.year - b.year || a.id - b.id)
-          .map(view),
-      }));
-      const people = h.figures
-        .map((f) => {
-          const list = (eventsByFigure.get(f.id) ?? []).filter((e) => e.type !== 'figure.died' && e.type !== 'ruler.died');
-          // Diminishing returns within a kind of deed, so forty battles don't outweigh a crown and a war.
-          const byType = new Map<string, number[]>();
-          for (const e of list) byType.set(e.type, [...(byType.get(e.type) ?? []), e.importance]);
-          let score = 0;
-          for (const v of byType.values()) {
-            v.sort((a, b) => b - a);
-            score += v[0]! + 0.25 * v.slice(1).reduce((a, b) => a + b, 0);
-          }
-          const best = list.slice().sort((a, b) => b.importance - a.importance || a.id - b.id)[0];
-          return { f, score, list, best };
-        })
-        .filter((x) => x.best && x.list.length >= 2)
-        .sort((a, b) => b.score - a.score || a.f.id - b.f.id)
-        .slice(0, 12)
-        .map((x) => ({ figure: figureView(x.f.id), deeds: x.list.length, best: view(x.best!) }));
-      const kinds = new Set<EventType>(['eruption', 'earthquake', 'tsunami', 'flood', 'plague', 'wildfire', 'winter', 'star.fell']);
+      const ages = eraViews().map((era) => ({ era, highlights: eraHighlights(era, 6) }));
+      const people = notablePeople(0, h.years, 40);
       const disasters = h.events
-        .filter((e) => kinds.has(e.type))
+        .filter((e) => DISASTERS.has(e.type))
         .sort((a, b) => b.importance - a.importance || a.id - b.id)
-        .slice(0, 10)
+        .slice(0, 40)
         .sort((a, b) => a.year - b.year || a.id - b.id)
         .map(view);
       const beasts = (h.beasts ?? []).map((b) => beastView(b.id)).sort((a, b) => b.kills - a.kills || a.id - b.id);
@@ -1067,6 +1152,7 @@ export function worldApi(world: World): WorldApi {
         landShare: land / m.count,
         realms: h.realms.length,
         settlements: h.settlements.length,
+        eras: (h.eras ?? []).length,
         figures: h.figures.length,
         beasts: (h.beasts ?? []).length,
         artifacts: (h.artifacts ?? []).length,

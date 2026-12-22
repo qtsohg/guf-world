@@ -6,16 +6,20 @@ interface Props {
   api: WorldApi;
   year: number;
   onYear: (year: number) => void;
+  /** The age whose page is open. */
+  age: number | null;
+  onAge: (id: number) => void;
   /** Advance one year (playback). */
   onStep: () => void;
 }
 
 /** Event spikes sized by importance, a draggable playhead, and a play button. */
-export function Timeline({ api, year, onYear, onStep }: Props) {
+export function Timeline({ api, year, onYear, age, onAge, onStep }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [hoverAge, setHoverAge] = useState<number | null>(null);
   const dragging = useRef(false);
   const last = api.years - 1;
 
@@ -60,7 +64,7 @@ export function Timeline({ api, year, onYear, onStep }: Props) {
       const x0 = xOf(era.from);
       const x1 = era.to >= last ? width - PAD : xOf(era.to + 1);
       ctx.fillStyle = MOOD_COLOUR[era.mood];
-      ctx.globalAlpha = 0.28;
+      ctx.globalAlpha = era.id === age ? 0.75 : era.id === hoverAge ? 0.5 : 0.28;
       ctx.fillRect(x0, 1, Math.max(1, x1 - x0 - 1), BAND);
       ctx.globalAlpha = 1;
       ctx.fillStyle = '#3b2e1c';
@@ -107,11 +111,19 @@ export function Timeline({ api, year, onYear, onStep }: Props) {
     ctx.moveTo(xOf(year), BAND + 3);
     ctx.lineTo(xOf(year), base + 2);
     ctx.stroke();
-  }, [api, width, year, last]);
+  }, [api, width, year, last, age, hoverAge]);
 
   const fromEvent = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     onYear(yearOf(e.clientX - rect.left));
+  };
+
+  /** The age whose band is under the pointer, if it is on the bands at all. */
+  const ageAt = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (e.clientY - rect.top > BAND + 2) return null;
+    const px = e.clientX - rect.left;
+    return api.eras().find((x) => px >= xOf(x.from) && (px < xOf(x.to + 1) || x.to >= last)) ?? null;
   };
 
   return (
@@ -126,13 +138,25 @@ export function Timeline({ api, year, onYear, onStep }: Props) {
       <div ref={wrap} className="timeline-canvas">
         <canvas
           ref={canvas}
+          title={hoverAge !== null && api.eras()[hoverAge] ? `${capFirst(api.eras()[hoverAge]!.name)}. Click to read about this age` : undefined}
+          style={{ cursor: hoverAge !== null ? 'pointer' : 'ew-resize' }}
           onPointerDown={(e) => {
+            const era = ageAt(e);
+            if (era) {
+              setPlaying(false);
+              onAge(era.id);
+              return;
+            }
             dragging.current = true;
             e.currentTarget.setPointerCapture(e.pointerId);
             setPlaying(false);
             fromEvent(e);
           }}
-          onPointerMove={(e) => dragging.current && fromEvent(e)}
+          onPointerMove={(e) => {
+            if (dragging.current) fromEvent(e);
+            else setHoverAge(ageAt(e)?.id ?? null);
+          }}
+          onPointerLeave={() => setHoverAge(null)}
           onPointerUp={() => (dragging.current = false)}
         />
       </div>
