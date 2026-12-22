@@ -1,3 +1,4 @@
+import { speaksEnglish } from '../peoples/races';
 import type { History } from '../history/types';
 import { word, type Language } from '../lore/language';
 import type { Peoples } from '../peoples/peoples';
@@ -143,7 +144,7 @@ export function nameRegions(world: NamingWorld, regions: Regions, rng: Rng): voi
 }
 
 function makeName(lang: Language, kind: RegionKind, r: Rng): { name: string; meaning: string } {
-  if (lang.race === 'human') {
+  if (speaksEnglish(lang.race)) {
     const form = r.pick(FORMS[kind]);
     return { name: form.replace('{A}', r.pick(ADJ[kind])), meaning: '' };
   }

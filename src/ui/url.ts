@@ -1,4 +1,5 @@
-import { DEFAULT_SETTINGS, normaliseSettings, type Settings } from '../gen/settings';
+import { RACE_IDS, type RaceId } from '../gen/peoples/races';
+import { DEFAULT_RACE_WEIGHTS, DEFAULT_SETTINGS, normaliseSettings, type Settings } from '../gen/settings';
 
 /** Share link: seed, settings and the viewed year live in the URL hash (DESIGN.md §7). */
 export interface UrlState {
@@ -29,6 +30,9 @@ export function stateFromHash(hash: string): UrlState {
       historySeed: p.get('history') ?? '',
       cells: num('cells') ?? DEFAULT_SETTINGS.cells,
       disasters: (p.get('disasters') ?? DEFAULT_SETTINGS.disasters) as Settings['disasters'],
+      historyYears: num('years') ?? DEFAULT_SETTINGS.historyYears,
+      races: parseRaces(p.get('races') ?? ''),
+      fading: p.get('fading') === '1',
     }),
     year: num('year'),
     town: num('town'),
@@ -48,6 +52,10 @@ export function hashFromState(s: UrlState): string {
   if (s.settings.historySeed) p.set('history', s.settings.historySeed);
   if (s.settings.cells !== DEFAULT_SETTINGS.cells) p.set('cells', String(s.settings.cells));
   if (s.settings.disasters !== DEFAULT_SETTINGS.disasters) p.set('disasters', s.settings.disasters);
+  if (s.settings.historyYears !== DEFAULT_SETTINGS.historyYears) p.set('years', String(s.settings.historyYears));
+  const races = RACE_IDS.filter((r) => s.settings.races[r] !== DEFAULT_RACE_WEIGHTS[r]).map((r) => `${r}${s.settings.races[r]}`);
+  if (races.length) p.set('races', races.join(','));
+  if (s.settings.fading) p.set('fading', '1');
   if (s.year !== null) p.set('year', String(s.year));
   if (s.town !== null) p.set('town', String(s.town));
   if (s.region !== null) p.set('region', String(s.region));
@@ -59,4 +67,14 @@ export function hashFromState(s: UrlState): string {
   if (s.style !== 'atlas') p.set('style', s.style);
   if (s.style === 'debug' && s.layer) p.set('layer', s.layer);
   return `#${p.toString()}`;
+}
+
+/** "dwarf3,gnome2,kobold1": only the peoples that differ from the defaults. */
+function parseRaces(v: string): Record<RaceId, number> {
+  const out = { ...DEFAULT_RACE_WEIGHTS };
+  for (const part of v.split(',')) {
+    const m = /^([a-z]+)([0-9.]+)$/.exec(part.trim());
+    if (m && (RACE_IDS as string[]).includes(m[1]!)) out[m[1] as RaceId] = Number(m[2]);
+  }
+  return out;
 }

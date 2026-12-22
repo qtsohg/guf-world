@@ -1,6 +1,6 @@
 import { placeName } from '../lore/language';
-import type { Peoples } from '../peoples/peoples';
-import { RACES, raceAffinity, type RaceId, type SiteFactor } from '../peoples/races';
+import { habitat, type Peoples } from '../peoples/peoples';
+import { RACES, raceAffinity, speaksEnglish, type RaceId, type SiteFactor } from '../peoples/races';
 import type { Rng } from '../rng';
 import { DEPOSIT_NAMES, type Deposit } from '../resources/resources';
 import type { World } from '../world';
@@ -81,12 +81,16 @@ interface War {
  * draws from its own per-year random stream, so a change in one year only
  * ripples forward. Story edits arrive as `interventions`.
  */
+/** The elder races, who dwindle in a world set to fade. */
+const ELDER = new Set<RaceId>(['elf', 'dwarf', 'gnome']);
+
 export function runHistory(
   world: SimWorld,
   years: number,
   rng: Rng,
   interventions: Intervention[] = [],
   frequency: DisasterFrequency = 'normal',
+  fading = false,
 ): History {
   const { mesh } = world;
   const cultures = world.peoples.cultures;
@@ -181,15 +185,9 @@ export function runHistory(
     }
   }
 
-  const SUFFIX: Record<RaceId, string[]> = {
-    human: ['place'],
-    dwarf: ['hold', 'deep', 'hall', 'stone'],
-    elf: ['glade', 'star', 'song', 'leaf', 'moon'],
-  };
-
   function nameFor(culture: number, reasons: SiteFactor[], r: Rng) {
     const lang = cultures[culture]!.language;
-    const suffixes = SUFFIX[lang.race];
+    const suffixes = RACES[lang.race].suffixes;
     for (let attempt = 0; attempt < 12; attempt++) {
       const first = attempt < 4 ? reasons[attempt % reasons.length]! : r.pick(['water', 'ford', 'farmland', 'timber', 'ore', 'defensible', 'homeland']);
       const nm = placeName(lang, first, r.pick(suffixes), attempt);
@@ -199,7 +197,7 @@ export function runHistory(
       }
     }
     // Crowded naming space: "New", "Upper", "Little"... in front of a fresh compound, as real maps do.
-    const prefixes = lang.race === 'human' ? ['New', 'Upper', 'Lower', 'Little', 'Great', 'Old', 'East', 'West', 'North', 'South'] : [];
+    const prefixes = speaksEnglish(lang.race) ? ['New', 'Upper', 'Lower', 'Little', 'Great', 'Old', 'East', 'West', 'North', 'South'] : [];
     for (let attempt = 0; attempt < 40; attempt++) {
       const nm = placeName(lang, r.pick(['water', 'ford', 'farmland', 'timber', 'ore', 'defensible', 'homeland']), r.pick(suffixes), 20 + attempt);
       const name = prefixes.length && attempt % 2 === 1 ? `${r.pick(prefixes)} ${nm.name}` : nm.name;
@@ -519,7 +517,7 @@ export function runHistory(
       dispute = (gov === 'monarchy' ? 0.1 : 0.14) + (young ? 0.2 : 0) + (atWar ? 0.08 : 0) + Math.min(0.15, towns.length / 200);
     } else {
       heir = newFigure(realm, 'ruler', year, -1, r);
-      how = gov === 'council' ? 'council' : 'elected';
+      how = gov === 'council' ? 'council' : gov === 'warband' ? 'warband' : gov === 'elders' ? 'elders' : 'elected';
       dispute = 0.04 + Math.min(0.08, towns.length / 400);
     }
     if (figures[old]!.traits.includes('weak')) dispute += 0.1;
@@ -1157,9 +1155,18 @@ export function runHistory(
     const star = near.length > 0;
     const towns = star ? near : all;
     if (!towns.length) return;
-    // Dwarves are the great smiths, so their towns are picked more often.
-    const pool = towns.flatMap((s) => (cultures[s.culture]!.race === 'dwarf' ? [s, s, s] : [s]));
-    const T = r.pick(pool);
+    // Dwarves and gnomes are the great smiths, so their towns are picked more often.
+    let total = 0;
+    for (const s of towns) total += RACES[cultures[s.culture]!.race].craft;
+    let x = r.next() * total;
+    let T = towns[towns.length - 1]!;
+    for (const s of towns) {
+      x -= RACES[cultures[s.culture]!.race].craft;
+      if (x <= 0) {
+        T = s;
+        break;
+      }
+    }
     const realm = realmOf(T.id);
     if (!realmAlive[realm]) return;
     const maker = newFigure(realm, 'artisan', year, -1, r);
@@ -1451,7 +1458,9 @@ export function runHistory(
     for (const s of settlements) {
       if (!alive[s.id]) continue;
       const race = cultures[s.culture]!.race;
-      const capacity = cap[s.id]! * (1 + 0.12 * Math.min(MAX_TRADE_LINKS, links[s.id]!.length)) * luck[s.id]!;
+      // The Fading: the land holds fewer of the elder races every year.
+      const fade = fading && ELDER.has(race) ? 1 - 0.6 * (year / Math.max(1, years)) : 1;
+      const capacity = cap[s.id]! * (1 + 0.12 * Math.min(MAX_TRADE_LINKS, links[s.id]!.length)) * luck[s.id]! * fade;
       const p = pop[s.id]!;
       pop[s.id] = Math.max(30, p + 0.05 * RACES[race].growth * p * (1 - p / capacity));
       const t = tierOf(pop[s.id]!);
@@ -1475,7 +1484,7 @@ export function runHistory(
       for (let s = 0; s < count; s++) {
         if (!alive[s]) continue;
         const race = cultures[settlements[s]!.culture]!.race;
-        const expansion = RACES[race].temperament.expansion;
+        const expansion = RACES[race].temperament.expansion * (fading && ELDER.has(race) ? 0.4 : 1);
         const hungry = year - lastFamine[s]!.year <= 3;
         const crowded = pop[s]! > 0.5 * cap[s]! && pop[s]! > 350;
         const p = hungry ? 0.15 * expansion : crowded ? 0.1 * expansion : 0;
@@ -1745,8 +1754,14 @@ export function runHistory(
         const raceA = raceOfRealm(att);
         const raceD = raceOfRealm(def);
         const army = strength(att) * (1 - 0.6 * exA) * r.range(0.6, 1.4);
-        const walls = 1 + 0.6 * sites.factors.defensible[T.cell]! + 0.2 * tierOf(pop[target]!);
-        const garrison = (pop[target]! * 0.15 * RACES[raceD].temperament.martial + 0.25 * strength(def)) * walls * r.range(0.6, 1.4);
+        // Defenders fight best in the country they know: elves in their woods, dwarves in their halls.
+        const home = (0.8 + 0.7 * habitat(world, raceD, T.cell)) * (RACES[raceD].delver ? 1.5 : 1);
+        const walls = (1 + 0.6 * sites.factors.defensible[T.cell]! + 0.2 * tierOf(pop[target]!)) * home;
+        // A people down to its last towns fights for its life.
+        let left = 0;
+        for (let x = 0; x < realms.length && left <= 2; x++) if (realmAlive[x] && raceOfRealm(x) === raceD) left += aliveIn(x).length;
+        const lastStand = left <= 2 ? 1.6 : 1;
+        const garrison = lastStand * (pop[target]! * 0.15 * RACES[raceD].temperament.martial + 0.25 * strength(def)) * walls * r.range(0.6, 1.4);
         const won = army > garrison;
         // The loser bleeds more; losses scale with the smaller force that actually met.
         const met = Math.min(army, garrison);

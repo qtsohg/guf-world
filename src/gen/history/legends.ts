@@ -1,6 +1,6 @@
 import { BIOME_INFO, Biome } from '../biomes/biomes';
 import { word, type Language } from '../lore/language';
-import type { RaceId } from '../peoples/races';
+import { RACES, type RaceId } from '../peoples/races';
 import type { Rng } from '../rng';
 import type { World } from '../world';
 import type { ArtifactKind, BeastKind } from './types';
@@ -107,28 +107,20 @@ export function artifactName(kind: ArtifactKind, r: Rng, starMetal: boolean): st
   return a + r.pick(WEAPON_B[kind] ?? ['bane']);
 }
 
-const DOMAINS: Record<RaceId, string[]> = {
-  human: ['the sun', 'the harvest', 'the sea', 'war', 'the dead', 'the hearth', 'storms'],
-  dwarf: ['the forge', 'stone', 'the deep', 'ancestors', 'gold'],
-  elf: ['the moon', 'the stars', 'the forest', 'song', 'dreams'],
-};
+const HALFLING_GODS = ['Old Mother Bramble', 'the Green Lady', 'Goodman Barley', 'Aunt Plenty', 'the Lantern Man', 'Dame Hearth'];
 const HUMAN_GODS = ['Aurel', 'Solan', 'Maris', 'Vael', 'Teyra', 'Orun', 'Halda', 'Kest', 'Ulric', 'Sena', 'Brannoc', 'Ilse'];
-const FAITH_WORD: Record<RaceId, string[]> = {
-  human: ['the Church of', 'the Faith of', 'the Temple of', 'the Followers of'],
-  dwarf: ['the Hearth of', 'the Anvil of', 'the Kin of'],
-  elf: ['the Song of', 'the Grove of', 'the Light of'],
-};
 
 /** A people's faith: a god of their own tongue and what the god watches over. */
 export function makeFaith(race: RaceId, lang: Language, r: Rng): { name: string; deity: string; domain: string } {
-  const domain = r.pick(DOMAINS[race]);
+  const domain = r.pick(RACES[race].domains);
   let deity: string;
   if (race === 'human') deity = r.pick(HUMAN_GODS);
+  else if (race === 'halfling') deity = r.pick(HALFLING_GODS);
   else {
     const w = word(lang, `deity:${domain}`, r.int(0, 99));
     deity = w.charAt(0).toUpperCase() + w.slice(1);
   }
-  return { name: `${r.pick(FAITH_WORD[race])} ${deity}`, deity, domain };
+  return { name: `${r.pick(RACES[race].faithWords)} ${deity}`, deity, domain };
 }
 
 /** A schism's name from where its temples lie: "the Western Church of Aurel", "the Reformed Hearth of Durim". */

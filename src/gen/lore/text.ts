@@ -17,12 +17,6 @@ const PULL: Record<SiteFactor, string> = {
   homeland: 'in country that felt like home',
 };
 
-const HOMELAND: Record<RaceId, string> = {
-  human: 'on the open lowlands they favour',
-  dwarf: 'in the high stone they love',
-  elf: 'deep in the old woods',
-};
-
 const WAR_REASON: Record<string, (about: string) => string> = {
   // Older worlds (before generator 0.5) still carry this reason.
   grudge: () => 'over an old grudge from the last war',
@@ -42,6 +36,8 @@ const HOW_CROWNED: Record<string, string> = {
   clan: 'was raised to the throne by the ruling clan',
   elected: 'was chosen by the great houses',
   council: 'was elected First Speaker by the council',
+  warband: 'fought their way to the chief\'s seat',
+  elders: 'was raised to lead the elders',
   claimant: 'was proclaimed ruler by the rebels',
 };
 
@@ -70,12 +66,11 @@ const KIND_A: Record<string, string> = {
   sword: 'a sword', axe: 'an axe', hammer: 'a war-hammer', spear: 'a spear', shield: 'a shield', helm: 'a helm',
   crown: 'a crown', ring: 'a ring', amulet: 'an amulet', staff: 'a staff', horn: 'a horn',
 };
-const PEOPLE: Record<string, string> = { human: 'humans', dwarf: 'dwarves', elf: 'elves' };
 
 const up = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 function pullText(factor: string, race: RaceId | '', ore = ''): string {
-  if (factor === 'homeland' && race) return HOMELAND[race];
+  if (factor === 'homeland' && race) return RACES[race].homeland;
   if (factor === 'ore' && ore) return ore === 'salt' ? 'beside rich beds of salt' : ore === 'gems' ? 'near seams of gemstones' : ore === 'coal' ? 'over seams of coal' : `near veins of ${ore}`;
   return PULL[factor as SiteFactor] ?? '';
 }
@@ -200,7 +195,7 @@ export function describeEvent(e: HistEvent): string {
         ? `${s('hero')} brought ${s('artifact')} out of ${s('place')} for the ${s('finder')}.`
         : `The ${s('finder')} recovered ${s('artifact')} from ${s('place')}.`;
     case 'faith.founded':
-      return `The ${PEOPLE[s('race')] ?? 'people'} worshipped ${s('deity')}, god of ${s('domain')}: ${s('faith')}.`;
+      return `The ${RACES[s('race') as RaceId]?.plural ?? 'people'} worshipped ${s('deity')}, god of ${s('domain')}: ${s('faith')}.`;
     case 'temple.built':
       return Number(f.rededicated)
         ? `${s('name')} turned to ${s('faith')}${s('from') ? `, brought by traders from ${s('from')}` : ''}.`

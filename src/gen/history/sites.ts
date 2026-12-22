@@ -103,7 +103,7 @@ export function baseCapacity(world: GeoWorld, sites: SiteMap, race: RaceId, cell
   const h = habitat(world, race, cell);
   const f = sites.factors;
   // Dwarves live off ore and trade more than fields.
-  const land = race === 'dwarf' ? 0.5 * sites.food[cell]! + 0.6 * f.ore[cell]! : sites.food[cell]!;
+  const land = RACES[race].delver ? 0.5 * sites.food[cell]! + 0.6 * f.ore[cell]! : sites.food[cell]!;
   const water = Math.max(f.water[cell]!, f.harbour[cell]! * 0.8);
   return 300 + 5000 * (0.45 * land + 0.25 * h + 0.3 * water);
 }

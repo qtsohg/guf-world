@@ -51,7 +51,7 @@ export type EventType =
 export type EntityKind = 'settlement' | 'realm' | 'culture' | 'figure' | 'beast' | 'artifact' | 'faith';
 
 /** How a realm is ruled, and so how its rulers follow one another (DESIGN.md §4.9 Politics). */
-export type Government = 'monarchy' | 'clan-kingdom' | 'elective' | 'council';
+export type Government = 'monarchy' | 'clan-kingdom' | 'elective' | 'council' | 'warband' | 'elders';
 
 export type Trait = 'warlike' | 'cautious' | 'ambitious' | 'just' | 'cruel' | 'pious' | 'clever' | 'weak';
 

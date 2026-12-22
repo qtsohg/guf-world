@@ -1,3 +1,4 @@
+import { RACES } from '../gen/peoples/races';
 import { RegionKind, type SettlementState, type WorldApi } from '../gen/api';
 import { INK, PAPER, hexA, screenTransform, strokePx, worldTransform } from './atlas';
 import { chainSegments, geometry, smoothLine } from './geometry';
@@ -570,7 +571,7 @@ function drawSymbol(ctx: CanvasRenderingContext2D, s: SettlementState, x: number
     ctx.stroke();
     return;
   }
-  const dwarf = s.race === 'dwarf';
+  const dwarf = RACES[s.race].delver === true;
   if (s.capital) {
     ctx.fillStyle = '#fff';
     ctx.beginPath();
