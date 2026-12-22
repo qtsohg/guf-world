@@ -252,9 +252,9 @@ export interface ScarView {
 
 export interface HistoryBook {
   ages: { era: EraView; highlights: EventView[] }[];
-  /** Ranked by the weight of what they did. */
+  /** Everyone who did something, ranked by the weight of it. */
   people: NotableFigure[];
-  /** The great disasters (up to 40), in time order. */
+  /** Every disaster, greatest first. */
   disasters: EventView[];
   /** Notable things: beasts, treasures and faiths. */
   beasts: BeastView[];
@@ -746,7 +746,7 @@ export function worldApi(world: World): WorldApi {
   };
 
   /** People ranked by the weight of what they did in a span of years. */
-  const notablePeople = (from: number, to: number, max: number): NotableFigure[] =>
+  const notablePeople = (from: number, to: number, max: number, minDeeds = 2): NotableFigure[] =>
     h.figures
       .map((f) => {
         const list = (eventsByFigure.get(f.id) ?? []).filter((e) => e.year >= from && e.year <= to && e.type !== 'figure.died' && e.type !== 'ruler.died');
@@ -761,7 +761,7 @@ export function worldApi(world: World): WorldApi {
         const best = list.slice().sort((a, b) => b.importance - a.importance || a.id - b.id)[0];
         return { f, score, list, best };
       })
-      .filter((x) => x.best && x.list.length >= 2)
+      .filter((x) => x.best && x.list.length >= minDeeds)
       .sort((a, b) => b.score - a.score || a.f.id - b.f.id)
       .slice(0, max)
       .map((x) => ({ figure: figureView(x.f.id), deeds: x.list.length, best: view(x.best!) }));
@@ -1115,12 +1115,10 @@ export function worldApi(world: World): WorldApi {
     },
     historyBook() {
       const ages = eraViews().map((era) => ({ era, highlights: eraHighlights(era, 6) }));
-      const people = notablePeople(0, h.years, 40);
+      const people = notablePeople(0, h.years, Infinity, 1);
       const disasters = h.events
         .filter((e) => DISASTERS.has(e.type))
         .sort((a, b) => b.importance - a.importance || a.id - b.id)
-        .slice(0, 40)
-        .sort((a, b) => a.year - b.year || a.id - b.id)
         .map(view);
       const beasts = (h.beasts ?? []).map((b) => beastView(b.id)).sort((a, b) => b.kills - a.kills || a.id - b.id);
       const artifacts = (h.artifacts ?? []).map((a) => artifactView(a.id));

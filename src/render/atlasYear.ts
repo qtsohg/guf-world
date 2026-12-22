@@ -413,7 +413,18 @@ export function drawAtlasYear(
     hits.push({ kind: 'battle', id: b.id, x0: bx - 7, y0: by - 7, x1: bx + 7, y1: by + 7 });
   }
 
-  // Beast lairs: a claw mark in a dark ring, named when zoomed in.
+  // Settlements.
+  const list = api.settlementsAt(year);
+  const order = [...list].sort((a, b) => a.population - b.population || a.id - b.id);
+  const showVillages = overlay.zoom >= 1.8;
+  const shown = order.filter((s) => (s.tier === 'ruin' ? show.ruins : s.tier !== 'village' || showVillages || s.capital));
+  for (const s of shown) {
+    const [x, y] = at(s.cell);
+    if (!visible(x, y)) continue;
+    drawSymbol(ctx, s, x, y, overlay.zoom);
+  }
+
+  // Beast lairs: a claw mark in a dark ring, named when zoomed in. Over the ruins some of them lie in.
   for (const b of show.lairs ? api.beastsAt(year) : []) {
     const [x, y] = at(b.lair);
     if (!visible(x, y)) continue;
@@ -438,17 +449,6 @@ export function drawAtlasYear(
       ctx.textBaseline = 'middle';
       ctx.fillText(b.name, x + 9, y);
     }
-  }
-
-  // Settlements.
-  const list = api.settlementsAt(year);
-  const order = [...list].sort((a, b) => a.population - b.population || a.id - b.id);
-  const showVillages = overlay.zoom >= 1.8;
-  const shown = order.filter((s) => (s.tier === 'ruin' ? show.ruins : s.tier !== 'village' || showVillages || s.capital));
-  for (const s of shown) {
-    const [x, y] = at(s.cell);
-    if (!visible(x, y)) continue;
-    drawSymbol(ctx, s, x, y, overlay.zoom);
   }
 
   // Labels, most important first; each one claims its box.

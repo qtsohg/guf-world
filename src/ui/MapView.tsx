@@ -81,6 +81,8 @@ export function MapView(props: Props) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [tick, setTick] = useState(0);
   const [hoverRegion, setHoverRegion] = useState<number | null>(null);
+  /** Where the pointer rests, so its label can follow the year and the view. */
+  const pointer = useRef<{ x: number; y: number } | null>(null);
   const [tip, setTip] = useState<{ x: number; y: number; title: string; text: string } | null>(null);
 
   useEffect(() => {
@@ -154,6 +156,9 @@ export function MapView(props: Props) {
       const political = style === 'political';
       drawn.current = drawAtlasYear(ctx, api, v, { year, selected, focusCell, hoverRegion: political ? null : hoverRegion, selectedRegion, selectedRealm, zoom, political, show }, size.w, size.h, dpr);
     }
+
+    // What lies under a resting pointer changes with the year and the view.
+    if (pointer.current) showTip(pointer.current.x, pointer.current.y);
 
     if (moved) {
       // Redraw sharp once the gesture rests.
@@ -232,6 +237,8 @@ export function MapView(props: Props) {
     let hit: MapHit | null = null;
     for (const h of drawn.current.hits) if (px >= h.x0 && px <= h.x1 && py >= h.y0 && py <= h.y1) hit = h;
     let s = hit?.kind === 'realm' ? null : pick(px, py, 5);
+    // A lich lairs in a ruin: the lair is what is drawn there.
+    if (s?.tier === 'ruin' && hit?.kind === 'beast') s = null;
     if (s) hit = null;
     if (hit?.kind === 'town') {
       const id = hit.id;
@@ -242,6 +249,12 @@ export function MapView(props: Props) {
     if (!s && !hit) s = pick(px, py, style === 'political' ? 6 : 9);
     const region = cell !== null && !s && !hit ? api.layers().regionOf[cell]! : null;
     return { cell, s, hit, region };
+  };
+
+  const showTip = (x: number, y: number, u = under(x, y)) => {
+    const about = describe(api, year, u);
+    const next = about && { x, y, title: about[0], text: about[1] };
+    setTip((t) => (t && next && t.x === x && t.y === y && t.title === next.title && t.text === next.text ? t : next));
   };
 
   return (
@@ -266,6 +279,7 @@ export function MapView(props: Props) {
               d.y = py;
               e.currentTarget.style.cursor = 'grabbing';
               setTick((t) => t + 1);
+              pointer.current = null;
               setTip(null);
               return;
             }
@@ -273,8 +287,8 @@ export function MapView(props: Props) {
           const u = under(px, py);
           const { cell, s, hit, region } = u;
           e.currentTarget.style.cursor = s || hit || region !== null ? 'pointer' : 'grab';
-          const about = describe(api, year, u);
-          setTip(about && { x: px, y: py, title: about[0], text: about[1] });
+          pointer.current = { x: px, y: py };
+          showTip(px, py, u);
           if (style === 'atlas' && region !== hoverRegion) setHoverRegion(region);
           onHover(cell, s, region);
         }}
@@ -293,6 +307,7 @@ export function MapView(props: Props) {
         }}
         onPointerLeave={() => {
           setHoverRegion(null);
+          pointer.current = null;
           setTip(null);
           onHover(null, null, null);
         }}

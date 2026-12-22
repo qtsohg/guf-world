@@ -18,6 +18,8 @@ interface Props {
 }
 
 const LOST = 'Still lost';
+/** How many people and disasters a chapter lists before you search or filter. */
+const GREATEST = 40;
 
 /**
  * The world's history as a book (M4): one chapter each for its ages, people,
@@ -71,6 +73,12 @@ export function HistoryBook({ api, year, tab, onTab, onClose, onYear, onTown, on
   // A filter the search has emptied no longer applies.
   const only = kinds.includes(kind) ? kind : '';
 
+  // Long chapters open with the greatest; a search or a filter looks through all of them.
+  const people = found.people.filter((p) => !only || p.figure.people === only);
+  const shownPeople = q || only ? people : people.slice(0, GREATEST);
+  const shownDisasters = (q ? found.disasters : found.disasters.slice(0, GREATEST)).slice().sort((a, b) => a.year - b.year || a.id - b.id);
+  const cut = tab === 'people' ? shownPeople.length < people.length : tab === 'disasters' && shownDisasters.length < found.disasters.length;
+
   return (
     <div className="book" role="dialog" aria-label="History">
       <header className="book-head">
@@ -112,6 +120,8 @@ export function HistoryBook({ api, year, tab, onTab, onClose, onYear, onTown, on
         )}
         {!found[tab].length && <p className="muted">{q ? `Nothing here about “${query.trim()}”.` : 'This world has none.'}</p>}
 
+        {cut && <p className="muted">The {GREATEST} greatest. Search to find any other.</p>}
+
         {tab === 'ages' &&
           found.ages.map(({ era, highlights }) => (
             <article key={era.id} className={`age${year >= era.from && year <= era.to ? ' now' : ''}`} style={{ borderLeftColor: MOOD_COLOUR[era.mood] }}>
@@ -140,13 +150,11 @@ export function HistoryBook({ api, year, tab, onTab, onClose, onYear, onTown, on
 
         {tab === 'people' && (
           <ol className="cards">
-            {found.people
-              .filter((p) => !only || p.figure.people === only)
-              .map(({ figure, deeds, best }) => (
+            {shownPeople.map(({ figure, deeds, best }) => (
                 <li key={figure.id}>
                   <Person api={api} id={figure.id} />
                   <p className="muted">
-                    {figure.died !== null ? `Died ${figure.died}` : 'Still living'}, <Realm api={api} id={figure.realm} />, {deeds} deeds
+                    {figure.died !== null ? `Died ${figure.died}` : 'Still living'}, <Realm api={api} id={figure.realm} />, {deeds} {deeds === 1 ? 'deed' : 'deeds'}
                   </p>
                   <p>
                     <button className="year-link" onClick={() => go(best.year)}>
@@ -177,7 +185,7 @@ export function HistoryBook({ api, year, tab, onTab, onClose, onYear, onTown, on
 
         {tab === 'disasters' && (
           <ul className="events">
-            {found.disasters.map((e) => (
+            {shownDisasters.map((e) => (
               <EventRow key={e.id} e={e} more onYear={go} onTown={onTown} onFocus={onFocus} />
             ))}
           </ul>

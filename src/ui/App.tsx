@@ -188,10 +188,13 @@ export function App() {
   // Arrow keys step through the years.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!api || (e.target as HTMLElement).tagName === 'INPUT') return;
+      if (!api) return;
+      if (e.key === 'Escape') closeAll();
+      // Leave the arrows to boxes that use them; a ticked checkbox in the map key does not.
+      const el = e.target as HTMLElement;
+      if (el.tagName === 'SELECT' || (el instanceof HTMLInputElement && el.type !== 'checkbox')) return;
       if (e.key === 'ArrowRight') setYear((y) => Math.min(api.years - 1, y + (e.shiftKey ? 10 : 1)));
       if (e.key === 'ArrowLeft') setYear((y) => Math.max(0, y - (e.shiftKey ? 10 : 1)));
-      if (e.key === 'Escape') closeAll();
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
@@ -241,7 +244,10 @@ export function App() {
           </button>
           <label>
             Cells
-            <select value={settings.cells} onChange={(e) => setSettings((s) => ({ ...s, cells: Number(e.target.value) }))}>
+            <select value={settings.cells} onChange={(e) => {
+                closeAll();
+                setSettings((s) => ({ ...s, cells: Number(e.target.value) }));
+              }}>
               {CELL_OPTIONS.map((c) => (
                 <option key={c} value={c}>
                   {c / 1000}k
@@ -253,7 +259,10 @@ export function App() {
             Disasters
             <select
               value={settings.disasters}
-              onChange={(e) => setSettings((s) => ({ ...s, disasters: e.target.value as Settings['disasters'] }))}
+              onChange={(e) => {
+                closeAll();
+                setSettings((s) => ({ ...s, disasters: e.target.value as Settings['disasters'] }));
+              }}
             >
               <option value="calm">calm</option>
               <option value="normal">normal</option>
