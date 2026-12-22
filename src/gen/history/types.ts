@@ -20,6 +20,7 @@ export type EventType =
   | 'figure.died'
   | 'succession.disputed'
   | 'civil.war'
+  | 'uprising'
   | 'alliance.formed'
   | 'alliance.ended'
   | 'war.joined'

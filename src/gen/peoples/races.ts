@@ -272,7 +272,7 @@ export const RACES: Record<RaceId, Race> = {
     },
     elevation: [0.1, 0.65],
     wants: { water: 0.7, ford: 0.4, harbour: 0.2, farmland: 0.4, timber: 0.4, ore: 0.6, defensible: 0.8, homeland: 0.8 },
-    temperament: { aggression: 0.85, expansion: 0.65, trade: 0.3, martial: 1.2 },
+    temperament: { aggression: 0.85, expansion: 0.65, trade: 0.3, martial: 1.1 },
     realmName: (c) => `Horde of ${c}`,
     groups: 2,
     lifespan: [38, 62],

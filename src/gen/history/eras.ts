@@ -60,7 +60,7 @@ export function computeEras(h: History): Era[] {
         mood = 'ruin';
         weight = 0.6 + Math.min(0.6, size / 40);
       }
-    } else if (e.type === 'civil.war') {
+    } else if (e.type === 'civil.war' || e.type === 'uprising') {
       mood = 'sundering';
       weight = 0.7 + Math.min(0.4, Number(e.facts.towns ?? 0) / 30);
     } else if (e.type === 'war.declared') {
@@ -137,6 +137,8 @@ function nameEra(t: Turn, inside: HistEvent[], events: HistEvent[], length: numb
   switch (e.type) {
     case 'civil.war':
       return { mood: 'sundering', name: `the Sundering of ${short(String(e.facts.realm))}` };
+    case 'uprising':
+      return { mood: 'sundering', name: `the Rising of ${String(e.facts.seat)}` };
     case 'realm.fell':
       if (rising) return { mood: 'rise', name: `the ${short(topTaker)} Ascendancy` };
       return { mood: 'ruin', name: `the Years after ${short(String(e.facts.realm))}` };

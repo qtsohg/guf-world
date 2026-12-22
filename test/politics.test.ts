@@ -55,10 +55,10 @@ describe.each(worlds.map((w) => [w.settings.seed, w] as const))('world %s', (_se
     }
   });
 
-  it('founds breakaway realms by civil war, from a parent realm', () => {
+  it('founds breakaway realms by civil war or uprising, from a parent realm', () => {
     for (const r of h.realms) {
       if (r.parent < 0) continue;
-      expect(h.events[r.foundingEvent]!.type).toBe('civil.war');
+      expect(['civil.war', 'uprising']).toContain(h.events[r.foundingEvent]!.type);
       expect(r.parent).toBeLessThan(r.id);
     }
   });

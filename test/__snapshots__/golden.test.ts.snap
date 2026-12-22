@@ -1,49 +1,49 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`golden seeds (generator v0.8.0) > seed "42" is unchanged 1`] = `
+exports[`golden seeds (generator v0.9.0) > seed "42" is unchanged 1`] = `
 {
   "biomes": "d58db690",
   "climate": "cf8a877c",
   "elevation": "ca38ce0b",
-  "history": "ea8bab09",
+  "history": "72c5c024",
   "mesh": "eb5477bf",
   "peoples": "d238afa8",
-  "regions": "cd5784a4",
+  "regions": "1a1d5c0b",
   "resources": "6b5a77d5",
   "rivers": "09f41e09",
-  "routes": "988505a5",
+  "routes": "033668dd",
   "tectonics": "cfb32ef0",
 }
 `;
 
-exports[`golden seeds (generator v0.8.0) > seed "deepford" is unchanged 1`] = `
+exports[`golden seeds (generator v0.9.0) > seed "deepford" is unchanged 1`] = `
 {
   "biomes": "3caae35a",
   "climate": "373d8b72",
   "elevation": "a38cfc96",
-  "history": "460aeea8",
+  "history": "d35747aa",
   "mesh": "d8e72afa",
   "peoples": "5b685d32",
-  "regions": "51fc8814",
+  "regions": "a2feddea",
   "resources": "8c29bfae",
   "rivers": "fa485c92",
-  "routes": "94c06e2a",
+  "routes": "b1c2eeb9",
   "tectonics": "ee3b0e54",
 }
 `;
 
-exports[`golden seeds (generator v0.8.0) > seed "ironspine" is unchanged 1`] = `
+exports[`golden seeds (generator v0.9.0) > seed "ironspine" is unchanged 1`] = `
 {
   "biomes": "e0975a2f",
   "climate": "7e31cee0",
   "elevation": "7e411d81",
-  "history": "623d28a2",
+  "history": "92eac595",
   "mesh": "729b3c08",
   "peoples": "8683729e",
-  "regions": "e7f74c44",
+  "regions": "9a1cf5e9",
   "resources": "f52b9593",
   "rivers": "20f983f2",
-  "routes": "e9a3e352",
+  "routes": "0e986e58",
   "tectonics": "24276321",
 }
 `;

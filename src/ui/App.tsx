@@ -281,7 +281,7 @@ export function App() {
               closeAll();
               setSetup(false);
               // Only the peoples change: the seed in the bar stays as it is now.
-              setSettings((s) => ({ ...s, races: d.races, fading: d.fading, historyYears: d.historyYears }));
+              setSettings((s) => ({ ...s, races: d.races, might: d.might, empires: d.empires, fading: d.fading, historyYears: d.historyYears }));
             }}
           />
         )}

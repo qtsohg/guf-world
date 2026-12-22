@@ -25,6 +25,7 @@ const WAR_REASON: Record<string, (about: string) => string> = {
   border: (about) => (about ? `in a dispute over ${about} on the border` : 'in a border dispute'),
   famine: () => 'hungry for land after famine',
   succession: (about) => `to put down ${about}, who claimed the crown`,
+  uprising: (about) => `to put down the rising led by ${about}`,
   weakness: (about) => `seeing its walls at ${about} thrown down by the earthquake`,
   ambition: (about) => (about ? `because ${about} hungered for land and glory` : 'out of plain ambition'),
 };
@@ -39,6 +40,7 @@ const HOW_CROWNED: Record<string, string> = {
   warband: 'fought their way to the chief\'s seat',
   elders: 'was raised to lead the elders',
   claimant: 'was proclaimed ruler by the rebels',
+  uprising: 'led the rising and took the throne',
 };
 
 const DEATH: Record<string, string> = {
@@ -139,6 +141,8 @@ export function describeEvent(e: HistEvent): string {
       return `${s('claimant')} disputed ${s('heir')}'s right to rule the ${s('realm')}.`;
     case 'civil.war':
       return `Civil war split the ${s('realm')}: ${s('claimant')} took ${n('towns')} towns and ruled them from ${s('seat')} as the ${s('rebel')}.`;
+    case 'uprising':
+      return `After ${n('years')} ${Number(f.years) === 1 ? 'year' : 'years'} under the ${s('realm')}, the ${RACES[s('race') as RaceId]?.plural ?? 'people'} of ${s('seat')} rose under ${s('leader')}: ${n('towns')} towns threw off its rule as the ${s('rebel')}.`;
     case 'alliance.formed':
       return `${s('rulerA')} of the ${s('a')} and ${s('rulerB')} of the ${s('b')} swore an alliance against the ${s('foe')}.`;
     case 'alliance.ended':
