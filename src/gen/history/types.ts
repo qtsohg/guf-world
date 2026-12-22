@@ -20,6 +20,7 @@ export type EventType =
   | 'figure.died'
   | 'succession.disputed'
   | 'civil.war'
+  | 'uprising'
   | 'alliance.formed'
   | 'alliance.ended'
   | 'war.joined'
@@ -118,8 +119,8 @@ export interface Settlement {
   /** Top reasons the site was chosen, best first. */
   reasons: SiteFactor[];
   push: PushFactor;
-  /** Owner over time; first entry is the founder. */
-  owners: { year: number; realm: number }[];
+  /** Owner over time, with the conquest, civil war or uprising that brought each; first entry is the founder (event -1: see `foundingEvent`). */
+  owners: { year: number; realm: number; event: number }[];
   /** Year it was razed, if it was. */
   ruined: number | null;
   /** Population sampled every POP_STEP years from `founded`, rounded. */

@@ -68,7 +68,7 @@ export function generateWorld(
   const geo = { mesh, tectonics, elevation, climate, rivers, biome, resources };
   const peoples = time('peoples', () => buildPeoples(geo, story.fork('peoples'), settings.races));
   const history = time('history', () =>
-    runHistory({ ...geo, peoples }, settings.historyYears, story.fork('history'), interventions, settings.disasters, settings.fading),
+    runHistory({ ...geo, peoples }, settings.historyYears, story.fork('history'), interventions, settings.disasters, settings.fading, settings),
   );
 
   time('names', () => nameRegions({ mesh, peoples, history }, regions, story.fork('names')));

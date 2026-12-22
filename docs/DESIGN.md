@@ -205,7 +205,12 @@ const dwarf: Race = {
 ```
 
 - **Default races:** humans, dwarves, elves, halflings, gnomes, orcs, goblins. Optional: lizardfolk, kobolds, and others. **Monsters** (dragons, giants, trolls, hydras, liches) act like Dwarf Fortress megabeasts. We stick to generic and SRD (CC-BY) creatures so exports are safe to share.
-- **Influence:** one weight slider per race (0 = absent, 1 = normal, 3 = dominant) plus presets: *Classic*, *Under the Mountain* (dwarf-heavy), *Age of Men*, *The Fading* (elder races declining), *Monstrous Frontier*.
+- **Influence:** one weight slider per race (0 = absent, 1 = normal, 3 = dominant) plus presets: *Classic*, *Under the Mountain* (dwarf-heavy), *Age of Men*, *The Fading* (elder races declining), *Monstrous Frontier*, *Warring Realms*, *One Crown*, *The Shadow Wins*.
+- **Balance** (asked for by qtsohg, 22 Dec 2026): who wins is set up front, in two parts.
+  - *Strength in war*, one slider per race (0.5 = weak, 1 = as they are, 3 = crushing). It multiplies their armies and garrisons, holds down risings against them, and makes their own risings likelier to lead.
+  - *Empires*: **Many rivals**, **Rise and fall** (default) or **One crown**. This sets how far from home soldiers still count (`exp(-distance / reach)`, so a great empire is no stronger at its edge than its near towns) and how readily conquered peoples rise.
+  - *Uprisings*: towns taken from another culture can rise together, restore an old realm or found a new one, and are at war with their old rulers at once. The event's cause is the conquest that took the seat.
+  - Measured on 8 worlds of 16k cells after 1,000 years, the share of people ruled by the leading race: One crown (how every world ran before 0.9) 89%, Rise and fall 54%, Many rivals 43%, The Shadow Wins 99% orc.
 - **Seeding:** each race gets a number of founding cultures based on its weight, placed on the best-scoring cells for that race and kept apart from each other.
 - **Cultures:** each founding group gets a name, a naming language, values (the things it admires and despises), and a religion drawn from a generated pantheon.
 

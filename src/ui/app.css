@@ -111,7 +111,7 @@ ul.things li.lost .known { color: #8a5a10; font-style: italic; }
 
 /* Peoples and history: the world setup popover. */
 .setup {
-  position: absolute; top: 3.2rem; left: 1rem; z-index: 30; width: 22rem;
+  position: absolute; top: 3.2rem; left: 1rem; z-index: 30; width: 34rem; max-width: calc(100vw - 2rem); max-height: calc(100vh - 5rem); overflow-y: auto; box-sizing: border-box;
   background: #f6efdf; color: #2b2116; border: 1px solid #8a6d3b; border-radius: 6px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); padding: 0.8rem 1rem; font-size: 0.9rem;
 }
@@ -122,8 +122,22 @@ ul.things li.lost .known { color: #8a5a10; font-style: italic; }
 .setup .row select { flex: 1; }
 .setup .blurb { margin: 0 0 0.6rem; font-style: italic; color: #6b5636; }
 .setup .races { display: grid; gap: 0.25rem; }
-.setup .races label { display: grid; grid-template-columns: 6.5rem 1fr 4.5rem; align-items: center; gap: 0.5rem; }
-.setup .races label.off .name { color: #9a8a70; text-decoration: line-through; }
+.setup .race, .setup .heads { display: grid; grid-template-columns: 6rem 1fr 1fr; align-items: center; gap: 1rem; }
+.setup .heads { font-size: 0.8rem; color: #6b5636; }
+.setup .races label { display: grid; grid-template-columns: 1fr 4.2rem; align-items: center; gap: 0.5rem; }
+.setup .races input { width: 100%; min-width: 0; }
+@media (max-width: 34rem) {
+  .setup .heads { display: none; }
+  .setup .race { grid-template-columns: 1fr; gap: 0.1rem; margin-bottom: 0.4rem; }
+  .setup .races label { grid-template-columns: 5rem 1fr 4.2rem; }
+  .setup .races label::before { content: 'How many'; font-size: 0.8rem; color: #6b5636; }
+  .setup .races label + label::before { content: 'How strong'; }
+}
+.setup .choice { display: flex; flex: 1; }
+.setup .choice button { flex: 1; font: inherit; padding: 0.25rem 0.5rem; background: #fbf6e8; color: inherit; border: 1px solid #8a6d3b; cursor: pointer; }
+.setup .choice button + button { border-left: none; }
+.setup .choice button.on { background: #c9a86a; }
+.setup .race.off .name { color: #9a8a70; text-decoration: line-through; }
 .setup .races .w { font-size: 0.8rem; color: #6b5636; text-align: right; }
 .setup footer { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.7rem; }
 .setup footer button { background: #c9a86a; border: 1px solid #8a6d3b; border-radius: 4px; padding: 0.3rem 0.8rem; cursor: pointer; }

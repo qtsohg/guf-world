@@ -1,5 +1,5 @@
 import { RACE_IDS, type RaceId } from '../gen/peoples/races';
-import { DEFAULT_RACE_WEIGHTS, DEFAULT_SETTINGS, normaliseSettings, type Settings } from '../gen/settings';
+import { DEFAULT_MIGHT, DEFAULT_RACE_WEIGHTS, DEFAULT_SETTINGS, normaliseSettings, type Settings } from '../gen/settings';
 
 /** Share link: seed, settings and the viewed year live in the URL hash (DESIGN.md §7). */
 export interface UrlState {
@@ -34,7 +34,9 @@ export function stateFromHash(hash: string): UrlState {
       cells: num('cells') ?? DEFAULT_SETTINGS.cells,
       disasters: (p.get('disasters') ?? DEFAULT_SETTINGS.disasters) as Settings['disasters'],
       historyYears: num('years') ?? DEFAULT_SETTINGS.historyYears,
-      races: parseRaces(p.get('races') ?? ''),
+      races: parseRaces(p.get('races') ?? '', DEFAULT_RACE_WEIGHTS),
+      might: parseRaces(p.get('might') ?? '', DEFAULT_MIGHT),
+      empires: (p.get('empires') ?? DEFAULT_SETTINGS.empires) as Settings['empires'],
       fading: p.get('fading') === '1',
     }),
     year: num('year'),
@@ -58,8 +60,11 @@ export function hashFromState(s: UrlState): string {
   if (s.settings.cells !== DEFAULT_SETTINGS.cells) p.set('cells', String(s.settings.cells));
   if (s.settings.disasters !== DEFAULT_SETTINGS.disasters) p.set('disasters', s.settings.disasters);
   if (s.settings.historyYears !== DEFAULT_SETTINGS.historyYears) p.set('years', String(s.settings.historyYears));
-  const races = RACE_IDS.filter((r) => s.settings.races[r] !== DEFAULT_RACE_WEIGHTS[r]).map((r) => `${r}${s.settings.races[r]}`);
-  if (races.length) p.set('races', races.join(','));
+  const races = listRaces(s.settings.races, DEFAULT_RACE_WEIGHTS);
+  if (races) p.set('races', races);
+  const might = listRaces(s.settings.might, DEFAULT_MIGHT);
+  if (might) p.set('might', might);
+  if (s.settings.empires !== DEFAULT_SETTINGS.empires) p.set('empires', s.settings.empires);
   if (s.settings.fading) p.set('fading', '1');
   if (s.year !== null) p.set('year', String(s.year));
   if (s.town !== null) p.set('town', String(s.town));
@@ -77,8 +82,13 @@ export function hashFromState(s: UrlState): string {
 }
 
 /** "dwarf3,gnome2,kobold1": only the peoples that differ from the defaults. */
-function parseRaces(v: string): Record<RaceId, number> {
-  const out = { ...DEFAULT_RACE_WEIGHTS };
+const listRaces = (v: Record<RaceId, number>, defaults: Record<RaceId, number>) =>
+  RACE_IDS.filter((r) => v[r] !== defaults[r])
+    .map((r) => `${r}${v[r]}`)
+    .join(',');
+
+function parseRaces(v: string, defaults: Record<RaceId, number>): Record<RaceId, number> {
+  const out = { ...defaults };
   for (const part of v.split(',')) {
     const m = /^([a-z]+)([0-9.]+)$/.exec(part.trim());
     if (m && (RACE_IDS as string[]).includes(m[1]!)) out[m[1] as RaceId] = Number(m[2]);

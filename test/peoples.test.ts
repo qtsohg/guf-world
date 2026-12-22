@@ -80,4 +80,18 @@ describe('peoples', () => {
     expect(stateFromHash(hash).settings).toEqual(settings);
     expect(hashFromState({ settings: DEFAULT_SETTINGS, year: null, town: null, region: null, realm: null, figure: null, beast: null, artifact: null, event: null, age: null, book: false, style: 'atlas', layer: '' })).not.toMatch(/races|fading|years/);
   });
+
+  it('keeps strength and empires in the share link, and knows its presets', () => {
+    const state = { year: null, town: null, region: null, realm: null, figure: null, beast: null, artifact: null, event: null, age: null, book: false, style: 'atlas' as const, layer: '' };
+    for (const p of PRESETS) {
+      const settings = applyPreset(DEFAULT_SETTINGS, p.id);
+      expect(presetOf(settings)).toBe(p.id);
+      expect(stateFromHash(hashFromState({ settings, ...state })).settings).toEqual(settings);
+    }
+    expect(hashFromState({ settings: DEFAULT_SETTINGS, ...state })).not.toMatch(/might|empires/);
+    const odd = normaliseSettings({ might: { orc: 99, elf: 'x' } as never, empires: 'nonsense' as never });
+    expect(odd.might.orc).toBe(3);
+    expect(odd.might.elf).toBe(1);
+    expect(odd.empires).toBe('rise-fall');
+  });
 });

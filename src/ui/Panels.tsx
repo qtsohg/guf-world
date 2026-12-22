@@ -220,7 +220,7 @@ export function RealmPanel({ api, page, onBack, onYear, onTown, onFocus }: Realm
       </p>
       {page.parent && (
         <p>
-          Broke away from the <Realm api={api} id={page.parent.realm.id} /> in a civil war in{' '}
+          Broke away from the <Realm api={api} id={page.parent.realm.id} /> {page.parent.event.type === 'uprising' ? 'when its people rose' : 'in a civil war'} in{' '}
           <button className="year-link" style={{ padding: 0 }} onClick={() => onYear(page.parent!.event.year)}>
             {page.parent.event.year}
           </button>
