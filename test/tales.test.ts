@@ -52,6 +52,34 @@ describe.each(['tl-1', 'tl-2', 'tl-3'])('tales of world %s', (seed) => {
     }
   });
 
+  it('counts wars and losses as the record does', () => {
+    for (const f of h.figures) {
+      const reign = h.realms.flatMap((r) => r.rulers.filter((x) => x.figure === f.id).map((x) => ({ realm: r.id, ...x })))[0];
+      if (!reign || !st.figureTale(f.id).flat().some((l) => l.text.endsWith('lost none.'))) continue;
+      const death = h.events.find((e) => e.type === 'ruler.died' && e.actors[0]!.ref.id === f.id)?.id ?? Infinity;
+      const lost = h.events.filter((e) => e.id > reign.event && e.id < death && e.year <= (f.died ?? h.years) && /conquered|razed/.test(e.type) && e.actors.some((a) => a.role === 'defender' && a.ref.id === reign.realm));
+      expect(lost.length, f.name).toBe(0);
+    }
+    for (const r of h.realms) {
+      const line = st.realmTale(r.id, h.years - 1).flat().find((l) => l.text.includes('They were at war'));
+      // One war is one event: an ally of the realm joining in is the ally's war.
+      for (const e of line?.events ?? []) if (h.events[e]!.type === 'war.joined') expect(h.events[e]!.actors.some((a) => a.role !== 'defender' && a.ref.id === r.id)).toBe(true);
+    }
+  });
+
+  it('adds up: each "N years later" in a treasure\'s tale counts from the line before', () => {
+    const words = new Map(Array.from({ length: 100 }, (_, i) => [inWords(i), i]));
+    for (const a of h.artifacts) {
+      let clock = a.made;
+      for (const l of st.artifactTale(a.id).slice(1).flat()) {
+        const m = /^(?:After )?([\w-]+) years(?: later)?,/.exec(l.text);
+        const year = h.events[l.events[0]!]!.year;
+        if (m) expect(clock + (words.get(m[1]!.toLowerCase()) ?? Number(m[1])), l.text).toBe(year);
+        clock = year;
+      }
+    }
+  });
+
   it('follows a treasure through every hand it passed', () => {
     for (const a of h.artifacts) {
       const told = new Set(st.artifactTale(a.id).flat().flatMap((l) => l.events));

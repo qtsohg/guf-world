@@ -141,6 +141,10 @@ export function storyteller(world: World) {
       at: (year: number) => {
         last = year;
       },
+      /** The next line names its year outright, because the last one told was not a single moment. */
+      afresh: () => {
+        last = null;
+      },
       done: () => out.filter((p) => p.length > 0),
     };
   }
@@ -160,6 +164,7 @@ export function storyteller(world: World) {
       t.at(star.year);
       t.say(`${A.name} began as a star. It fell ${fact(star, 'near') ? `${num(star, 'km') < 30 ? 'by' : `${num(star, 'km')} km from`} ${fact(star, 'near')}` : 'far from any town'} in the year ${star.year}, and left a crater`, star.id);
       t.say(`${ago < 1 ? 'Before the year was out' : ago === 1 ? 'The next year' : `${cap(inWords(ago))} years later`} ${maker.name}, a master of ${fact(made, 'town')}, had worked its metal into ${an(kind)}`, made.id);
+      t.at(made.year);
     } else {
       t.at(made.year);
       t.say(
@@ -265,11 +270,14 @@ export function storyteller(world: World) {
     return t.done();
   }
 
+  /** Who fights whom: a war that was joined is the ally's own war with the attacker. */
+  const sidesOf = (war: HistEvent): [number, number] => [actor(war, 'attacker'), actor(war, war.type === 'war.joined' ? 'ally' : 'defender')];
+
   /** The year a war ended: its peace, or the fall of either side. */
   function warEnd(war: HistEvent): number {
     const peace = (effects.get(war.id) ?? []).find((e) => e.type === 'peace');
     if (peace) return peace.year;
-    const falls = ['attacker', 'defender', 'ally'].map((r) => actor(war, r)).filter((r) => r >= 0).map((r) => h.realms[r]!.fell ?? Infinity);
+    const falls = sidesOf(war).map((r) => h.realms[r]!.fell ?? Infinity);
     return Math.min(h.years, ...falls);
   }
 
@@ -328,12 +336,13 @@ export function storyteller(world: World) {
     }
 
     const fallen = mine.filter((e) => e.type === 'hero.fell');
+    if (raids.length > 2) t.afresh();
     if (fallen.length) {
       t.paragraph();
       if (fallen.length === 1) t.then(fallen[0]!, [`${fact(fallen[0]!, 'hero')} of the ${fact(fallen[0]!, 'realm')} set out to kill it and never came back`]);
       else {
         t.say(`${cap(inWords(fallen.length))} heroes went up against it and never came back: ${listed(fallen.map((e) => fact(e, 'hero')))}`, ...fallen.map((e) => e.id));
-        t.at(fallen.at(-1)!.year);
+        t.afresh();
       }
     }
 
@@ -402,7 +411,7 @@ export function storyteller(world: World) {
       const declared = during.filter((e) => e.type === 'war.declared' && actor(e, 'ruler') === id && actor(e, 'attacker') === R);
       const suffered = during.filter((e) => e.type === 'war.declared' && actor(e, 'defender') === R && e.year > first.from);
       const taken = during.filter((e) => e.type === 'settlement.conquered' && actor(e, 'attacker') === R);
-      const lost = during.filter((e) => e.type === 'settlement.conquered' && actor(e, 'defender') === R);
+      const lost = during.filter((e) => (e.type === 'settlement.conquered' || e.type === 'settlement.razed') && actor(e, 'defender') === R);
       if (declared.length) {
         const foes = [...new Set(declared.map((e) => realm(actor(e, 'defender'))))];
         t.say(`${cap(he)} went to war ${declared.length === 1 ? `with ${foes[0]}` : `${times(declared.length)}, ${foes.length === 1 ? `always with ${foes[0]}` : `with ${listed(foes.slice(0, 3))}${foes.length > 3 ? ' among others' : ''}`}`}`, ...declared.map((e) => e.id));
@@ -425,7 +434,7 @@ export function storyteller(world: World) {
       }
       const blow = during.filter((e) => (e.type === 'civil.war' || e.type === 'uprising') && actor(e, 'realm') === R)[0];
       if (blow) t.say(blow.type === 'civil.war' ? `The realm split in ${his} time, when ${fact(blow, 'claimant')} set up the ${fact(blow, 'rebel')}` : `In ${blow.year} ${fact(blow, 'seat')} rose against ${F.sex === 'f' ? 'her' : 'him'} and became the ${fact(blow, 'rebel')}`, blow.id);
-      const atWar = about('realm', R).some((e) => (e.type === 'war.declared' || e.type === 'war.joined') && e.year <= until && warEnd(e) >= first.from);
+      const atWar = about('realm', R).some((e) => (e.type === 'war.declared' || e.type === 'war.joined') && sidesOf(e).includes(R) && e.year <= until && warEnd(e) >= first.from);
       if (!atWar && until - first.from >= 5) t.say(`The realm was at peace all ${his} days on the throne`, crowned.id);
       const works = during.filter((e) => e.type === 'artifact.made');
       if (works.length) t.say(`${cap(listed(works.slice(0, 2).map((e) => fact(e, 'artifact'))))} ${works.length === 1 ? 'was' : 'were'} made in those years`, ...works.slice(0, 2).map((e) => e.id));
@@ -528,15 +537,16 @@ export function storyteller(world: World) {
       t.say(`${cap(realm(id))} began as a quarrel over a crown. In ${born.year} ${fact(born, 'claimant')} broke with ${realm(R.parent)}, took ${count(num(born, 'towns'), 'town')} and ruled them from ${fact(born, 'seat')}`, born.id);
     }
 
-    const wars = mine.filter((e) => (e.type === 'war.declared' || e.type === 'war.joined') && [actor(e, 'attacker'), actor(e, 'defender'), actor(e, 'ally')].includes(id));
+    // An ally joining is a war between the ally and the attacker; the defender's own war is already counted.
+    const wars = mine.filter((e) => (e.type === 'war.declared' || e.type === 'war.joined') && sidesOf(e).includes(id));
     const taken = mine.filter((e) => e.type === 'settlement.conquered' && actor(e, 'attacker') === id);
     const lost = mine.filter((e) => (e.type === 'settlement.conquered' || e.type === 'settlement.razed') && actor(e, 'defender') === id);
     if (wars.length) {
       t.paragraph();
       const foes = new Map<number, HistEvent[]>();
       for (const w of wars) {
-        const side = [actor(w, 'attacker'), actor(w, 'defender'), actor(w, 'ally')];
-        const foe = side[0] === id ? (side[2]! >= 0 ? side[2]! : side[1]!) : side[0]!;
+        const [a, b] = sidesOf(w);
+        const foe = a === id ? b : a;
         foes.set(foe, [...(foes.get(foe) ?? []), w]);
       }
       const [worst, clashes] = [...foes].sort((a, b) => b[1].length - a[1].length || a[0] - b[0])[0]!;
@@ -560,10 +570,8 @@ export function storyteller(world: World) {
       .sort((a, b) => a.id - b.id);
     if (turns.length) {
       t.paragraph();
-      let first = true;
+      t.afresh();
       for (const e of turns) {
-        if (first) t.at(e.year + 1);
-        first = false;
         const text =
           e.type === 'civil.war'
             ? `${fact(e, 'claimant')} split the realm and took ${count(num(e, 'towns'), 'town')} away as the ${fact(e, 'rebel')}`
@@ -640,6 +648,7 @@ export function storyteller(world: World) {
       .slice(0, 4)
       .sort((a, b) => a.id - b.id);
     if (scenes.length) t.paragraph();
+    t.afresh();
     for (const e of scenes) t.then(e, [lowerStart(describeEvent(e))]);
 
     t.paragraph();
