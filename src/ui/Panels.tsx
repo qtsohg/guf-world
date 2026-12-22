@@ -706,7 +706,7 @@ export function ArtifactPanel({ api, page, year, onBack, onYear, onTown, onFocus
       </button>
       <h2>{a.name.charAt(0).toUpperCase() + a.name.slice(1)}</h2>
       <p className="muted">
-        A {a.kind}, made in {a.made} by <Person api={api} id={a.maker.id} />.
+        {/^[aeiou]/i.test(a.kind) ? 'An' : 'A'} {a.kind}, made in {a.made} by <Person api={api} id={a.maker.id} />.
       </p>
       <p className={a.lost ? 'hook' : ''}>
         Now {a.where}.{a.lost ? ' Nobody has found it yet: a treasure for a party to seek.' : ''}
