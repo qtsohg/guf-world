@@ -54,7 +54,32 @@ export interface AtlasDrawn {
 
 const BRICK = '#a3402c';
 
-const tintCache = new WeakMap<Int16Array, HTMLCanvasElement>();
+/**
+ * How many territory snapshots keep their drawings. There is one every five
+ * years, and each holds a picture of the realm colours of about 1.6 MB, so
+ * keeping them all would cost hundreds of MB after a long history is played.
+ */
+const KEEP = 12;
+
+/** Like a Map, but forgets what was used longest ago. */
+class Recent<K, V> {
+  private readonly map = new Map<K, V>();
+  get(key: K): V | undefined {
+    const v = this.map.get(key);
+    if (v !== undefined) {
+      this.map.delete(key);
+      this.map.set(key, v);
+    }
+    return v;
+  }
+  set(key: K, value: V): void {
+    this.map.delete(key);
+    this.map.set(key, value);
+    if (this.map.size > KEEP) this.map.delete(this.map.keys().next().value!);
+  }
+}
+
+const tintCache = new Recent<Int16Array, HTMLCanvasElement>();
 const scarCache = new WeakMap<Int32Array, Path2D>();
 
 /** The cells a disaster marked, as one path. */
@@ -113,7 +138,7 @@ function drawScars(ctx: CanvasRenderingContext2D, api: WorldApi, view: View, yea
     })(), 1.5, 'rgba(90,70,50,0.8)');
   }
 }
-const borderCache = new WeakMap<Int16Array, Path2D>();
+const borderCache = new Recent<Int16Array, Path2D>();
 
 function realmTint(api: WorldApi, owner: Int16Array): HTMLCanvasElement {
   const hit = tintCache.get(owner);
@@ -179,7 +204,7 @@ function realmBorders(api: WorldApi, owner: Int16Array): Path2D {
   return path;
 }
 
-const landCache = new WeakMap<Int16Array, Map<number, Path2D>>();
+const landCache = new Recent<Int16Array, Map<number, Path2D>>();
 
 /** Each realm's land as one path of whole cells, for solid political colour. */
 function realmLand(api: WorldApi, owner: Int16Array): Map<number, Path2D> {
@@ -200,7 +225,7 @@ function realmLand(api: WorldApi, owner: Int16Array): Map<number, Path2D> {
   return out;
 }
 
-const edgeCache = new WeakMap<Int16Array, Map<number, Path2D>>();
+const edgeCache = new Recent<Int16Array, Map<number, Path2D>>();
 
 /** Cell edges where the owner changes: around one realm, or (-1) between all of them on land. */
 function rawBorder(api: WorldApi, owner: Int16Array, realm: number): Path2D {

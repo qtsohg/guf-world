@@ -682,6 +682,25 @@ Split into three parts: **1** stories, **2** inns, rumours, hooks and ruins as d
 
 **Built in M5 part 1 (22 Dec 2026):** treasures, beasts, people, realms and ages each open with a tale (`src/gen/lore/tales.ts`). A tale is paragraphs of lines, and each line carries the ids of the events it rests on; clicking a sentence opens its event. Wording varies by event id and seed, never by chance, so a world always tells the same story. Character lines ("feared more than loved") come only from recorded traits. The common events (wars, conquests, razings, famines) have three wordings each. No change to the generator: the tales are written when a page is opened.
 
+**Built in M5 part 2 (22 Dec 2026):** inns, hooks and ruins as dungeons (`src/gen/lore/tavern.ts`), on the town page and in `worldgen town`.
+
+- **Inns** open with the first trade, on becoming a town, with the first temple and on becoming a city (at most one in a village, three in a town, four in a city). An inn is named for something that had happened in the town by then. Keepers follow one another over the years.
+- **Rumours and hooks** come from loose ends in the world in the year shown: beasts still alive, treasures not yet found, ruins, wars, heroes who never came back, rival heirs, towns under foreign rule, unused star-metal and famine. Nearest and freshest first. Rumours also draw on the town's own past.
+- **Ruins** list the places worth finding inside (the breach, the throne hall, the temple, a master's workshop, an inn's cellars), the treasures still there and those already taken, and a lich if one rose there.
+- **True or for the table:** text that claims something about the world is a line with its events. Innkeepers' names and habits, food, prices (SRD), building styles and possible tenants (SRD creatures) are suggestions drawn from the place's id, and the page says so.
+- No change to the generator.
+
+**Size and speed (measured 22 Dec 2026).** Memory is not the limit; the history step is.
+
+| World | Data | Time in Node |
+|---|---|---|
+| 16k cells, 300 years (default) | 11 MB | 2 s |
+| 16k cells, 1,000 years | 22 MB | 5 to 6 s |
+| 64k cells, 1,000 years | 65 MB | 45 s |
+| 64k cells, 2,000 years | 115 MB | 85 s (was 160 s) |
+
+The history step now scores each site once per people and reuses its search tables, which made big worlds 40 to 50% faster with identical output. The map used to keep a picture for every border snapshot it had shown (270 MB after playing through 1,000 years); it now keeps the last twelve. The app shows time and data in the top bar, with a panel for details and estimates. What would make us leave the simple page behind is worlds that take minutes, not memory; the first answer to that is saving worlds (part 3), the second a faster history step.
+
 ### M6: Polish (M)
 
 Storybook, Illustrated and Relief styles, Legends browser, history playback animation, performance work, a phone-friendly layout.

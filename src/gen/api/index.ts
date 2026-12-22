@@ -4,12 +4,14 @@ import { BIOME_INFO, Biome as BiomeId, type Biome } from '../biomes/biomes';
 import { REGION_KIND_NAMES, RegionKind as RegionKindId, type RegionKind } from '../regions/regions';
 import { TIER_NAMES, tierOf } from '../history/sim';
 import { POP_STEP, type EventType, type HistEvent, type Settlement } from '../history/types';
-import { storyteller, type Tale } from '../lore/tales';
+import { storyteller, type Tale, type TaleLine } from '../lore/tales';
+import { tavern, type HookKind } from '../lore/tavern';
 import { describeEvent } from '../lore/text';
 import { RACES, type RaceId, type SiteFactor } from '../peoples/races';
 import { DEPOSIT_NAMES, type Deposit, type StrategicKind } from '../resources/resources';
 import { Boundary, BOUNDARY_NAMES } from '../tectonics/tectonics';
 import { GOVERNMENT_NAMES, title } from '../history/figures';
+import { buffersIn } from '../util/buffers';
 import type { World } from '../world';
 
 /**
@@ -431,8 +433,63 @@ export interface SettlementPage {
   census: { year: number; population: number }[];
   /** Its temple in the year, if it has one. */
   temple: { faith: FaithView; since: number; event: EventView } | null;
+  /** People who made history here, up to the year, each with the biggest thing they did here. */
+  people: { figure: FigureView; event: EventView }[];
+  /** Where to drink, oldest first. Empty for ruins and places too small or too new. */
+  inns: InnView[];
+  /** Loose ends nearby that a party could pull on. */
+  hooks: HookView[];
+  /** The ruin as a place to explore, if it lies in ruins in the year. */
+  dungeon: DungeonView | null;
   /** What ended it, if it lies in ruins in the year. */
   ruined: { year: number; event: EventView; causes: EventView[]; peak: number } | null;
+}
+
+/**
+ * An inn (M5). `namedFor`, `memory` and `rumours` are true and carry their
+ * events; the keeper, the food and the price are made up for the table, and
+ * always the same for the same inn.
+ */
+export interface InnView {
+  id: string;
+  name: string;
+  opened: number;
+  namedFor: TaleLineView;
+  keeper: { name: string; since: number; habit: string };
+  memory: TaleLineView | null;
+  /** 1 poor, 2 modest, 3 comfortable, 4 fine. */
+  quality: number;
+  qualityName: string;
+  price: string;
+  fare: string;
+  rumours: TaleLineView[];
+}
+
+export interface HookView {
+  kind: HookKind;
+  title: string;
+  because: TaleLineView;
+  /** What a party could do about it: a suggestion. */
+  goal: string;
+  /** "140 km to the north-east", "here" or "close to home". */
+  where: string;
+  cell: number;
+}
+
+export interface DungeonView {
+  story: TaleLineView[];
+  /** How that people build: a suggestion. */
+  look: string;
+  places: { name: string; line: TaleLineView }[];
+  treasures: { artifact: number; line: TaleLineView }[];
+  taken: TaleLineView[];
+  /** A great beast on record as lairing here. */
+  master: { beast: number; line: TaleLineView } | null;
+  /** What may have moved in: a suggestion. */
+  tenants: string;
+  size: number;
+  sizeName: string;
+  nearest: { settlement: SettlementState; where: string } | null;
 }
 
 export interface WorldSummary {
@@ -451,6 +508,8 @@ export interface WorldSummary {
   eras: number;
   events: number;
   timingsMs: Record<string, number>;
+  /** Roughly how much memory the world takes, in bytes: the map's number tables, and the history's records. */
+  memory: { map: number; records: number };
 }
 
 export function worldApi(world: World): WorldApi {
@@ -746,11 +805,15 @@ export function worldApi(world: World): WorldApi {
   let teller: ReturnType<typeof storyteller> | null = null;
   const tell = (pick: (t: ReturnType<typeof storyteller>) => Tale): TaleView =>
     pick((teller ??= storyteller(world))).map((p) =>
-      p.map((l) => {
-        const e = h.events[l.events[0]!]!;
-        return { text: l.text, event: { id: e.id, year: e.year, cell: e.place?.cell ?? null }, more: l.events.length - 1 };
-      }),
+      p.map(lineView),
     );
+  const lineView = (l: TaleLine): TaleLineView => {
+    const e = h.events[l.events[0]!]!;
+    return { text: l.text, event: { id: e.id, year: e.year, cell: e.place?.cell ?? null }, more: l.events.length - 1 };
+  };
+  let keeper: ReturnType<typeof tavern> | null = null;
+  const inn = () => (keeper ??= tavern(world, wars));
+  let mapBytes = -1;
 
   const DISASTERS = new Set<EventType>(['eruption', 'earthquake', 'tsunami', 'flood', 'plague', 'wildfire', 'winter', 'star.fell']);
 
@@ -911,6 +974,41 @@ export function worldApi(world: World): WorldApi {
         owners,
         keyMoments: key.map(view),
         census,
+        people: (() => {
+          const best = new Map<number, HistEvent>();
+          for (const e of touching) {
+            // Dying is not a deed.
+            if (e.type === 'figure.died' || e.type === 'ruler.died' || e.place?.settlement !== id) continue;
+            for (const a of e.actors) if (a.ref.kind === 'figure' && (best.get(a.ref.id)?.importance ?? -1) < e.importance) best.set(a.ref.id, e);
+          }
+          return [...best]
+            .sort((a, b) => b[1].importance - a[1].importance || a[0] - b[0])
+            .slice(0, 5)
+            .sort((a, b) => a[1].year - b[1].year || a[0] - b[0])
+            .map(([f, e]) => ({ figure: figureView(f), event: view(e) }));
+        })(),
+        inns: inn().inns(id, year).map((x) => ({
+          ...x,
+          keeper: { name: x.keeper.name, since: x.keeper.since, habit: x.keeper.habit },
+          namedFor: lineView(x.namedFor),
+          memory: x.memory && lineView(x.memory),
+          rumours: x.rumours.map(lineView),
+        })),
+        hooks: inn().hooks(id, year).map((x) => ({ ...x, because: lineView(x.because) })),
+        dungeon: (() => {
+          const d = inn().dungeon(id, year);
+          return (
+            d && {
+              ...d,
+              story: d.story.map(lineView),
+              places: d.places.map((p) => ({ name: p.name, line: lineView(p.line) })),
+              treasures: d.treasures.map((t) => ({ artifact: t.artifact, line: lineView(t.line) })),
+              taken: d.taken.map(lineView),
+              master: d.master && { beast: d.master.beast, line: lineView(d.master.line) },
+              nearest: d.nearest && { settlement: stateAt(h.settlements[d.nearest.settlement]!, year)!, where: d.nearest.where },
+            }
+          );
+        })(),
         ruined: (() => {
           if (s.ruined === null || s.ruined > year) return null;
           const end = touching.filter((e) => (e.type === 'settlement.razed' || e.type === 'settlement.destroyed') && e.place?.settlement === id).at(-1);
@@ -1179,6 +1277,8 @@ export function worldApi(world: World): WorldApi {
         artifacts: (h.artifacts ?? []).length,
         events: h.events.length,
         timingsMs: { ...world.timings },
+        // A record with its people, places and facts measures about 1 kB (Node heap, worlds of 5,000 to 54,000 events).
+        memory: { map: (mapBytes = mapBytes < 0 ? buffersIn(world).reduce((a, b) => a + b.byteLength, 0) : mapBytes), records: h.events.length * 1000 },
       };
     },
   };

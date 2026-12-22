@@ -9,7 +9,9 @@ import { MapView, type MapStyle, type PickKind } from './MapView';
 import { HistoryBook, type BookTab } from './HistoryBook';
 import { ArtifactPanel, BeastPanel, EraPanel, EventPanel, FigurePanel, Nav, RealmPanel, RegionPanel, TownPanel, YearPanel } from './Panels';
 import { Timeline } from './Timeline';
+import { Footprint } from './Footprint';
 import { WorldSetup } from './WorldSetup';
+import { inMB, inTime } from './cost';
 import { hashFromState, stateFromHash } from './url';
 
 const WORDS = ['ash', 'iron', 'thorn', 'mire', 'gold', 'wyrm', 'frost', 'ember', 'deep', 'vale'];
@@ -42,7 +44,9 @@ export function App() {
   const [seedDraft, setSeedDraft] = useState(initial.settings.seed);
   const [api, setApi] = useState<WorldApi | null>(null);
   const [busy, setBusy] = useState(false);
-  const [totalMs, setTotalMs] = useState(0);
+  /** The last world made here: how big, how long the generator worked, and how long until it was on the page. */
+  const [made, setMade] = useState<{ size: Settings; ms: number; totalMs: number } | null>(null);
+  const [footprint, setFootprint] = useState(false);
   const [year, setYear] = useState<number>(initial.year ?? -1);
   const [town, setTownRaw] = useState<number | null>(initial.town);
   const [region, setRegionRaw] = useState<number | null>(initial.region);
@@ -133,7 +137,7 @@ export function App() {
         if (id !== request.current) return;
         const a = worldApi(world);
         setApi(a);
-        setTotalMs(performance.now() - t0);
+        setMade({ size: settings, ms: Object.values(world.timings).reduce((x, y) => x + y, 0), totalMs: performance.now() - t0 });
         setYear((y) => (y < 0 || y >= a.years ? a.years - 1 : y));
         setTownRaw((t) => (t !== null && t < a.summary().settlements ? t : null));
         setRegionRaw((r) => (r !== null && r < a.regions().length ? r : null));
@@ -270,12 +274,16 @@ export function App() {
             </select>
           </label>
         </form>
-        <button className={`book-button${setup ? ' on' : ''}`} onClick={() => setSetup((v) => !v)} title="Peoples, presets and history length">
+        <button className={`book-button${setup ? ' on' : ''}`} onClick={() => {
+            setFootprint(false);
+            setSetup((v) => !v);
+          }} title="Peoples, presets and history length">
           Peoples
         </button>
         {setup && (
           <WorldSetup
             settings={settings}
+            last={made}
             onClose={() => setSetup(false)}
             onApply={(d) => {
               closeAll();
@@ -304,8 +312,22 @@ export function App() {
             </select>
           )}
         </div>
+        {footprint && api && made && !busy && <Footprint api={api} last={made} onClose={() => setFootprint(false)} />}
         <div className="status">
-          {busy ? 'Generating…' : api ? `${api.summary().settlements} settlements · ${totalMs.toFixed(0)} ms` : ''}
+          {busy
+            ? 'Generating…'
+            : api &&
+              made && (
+                <button
+                  title="Size and speed of this world"
+                  onClick={() => {
+                    setSetup(false);
+                    setFootprint((v) => !v);
+                  }}
+                >
+                  {inTime(made.totalMs)} · {inMB(api.summary().memory.map + api.summary().memory.records)}
+                </button>
+              )}
           {api && <span className="version">v{api.version}</span>}
         </div>
       </header>

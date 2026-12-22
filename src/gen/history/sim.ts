@@ -288,6 +288,30 @@ export function runHistory(
   }
 
   /** Found a daughter settlement from `from`. Returns its id, or -1 if no good site is in reach. */
+  // Scratch space for the searches for new sites, which run many times a year:
+  // travel cost per cell (valid when stamped with the current search), and each
+  // people's score for a cell, which never changes.
+  const reachCost = new Float64Array(mesh.count);
+  const reachStamp = new Uint32Array(mesh.count);
+  const triedStamp = new Uint32Array(mesh.count);
+  const siteHeap = new MinHeap(1024);
+  let search = 0;
+  const costTo = (c: number) => (reachStamp[c] === search ? reachCost[c]! : Infinity);
+  const reach = (c: number, cost: number) => {
+    reachStamp[c] = search;
+    reachCost[c] = cost;
+    siteHeap.push(c, cost);
+  };
+  const siteScores = new Map<RaceId, Float64Array>();
+  const scoresFor = (race: RaceId) => {
+    let list = siteScores.get(race);
+    if (!list) siteScores.set(race, (list = new Float64Array(mesh.count).fill(NaN)));
+    return (c: number) => (Number.isNaN(list[c]!) ? (list[c] = scoreSite(world, sites, race, c).score) : list[c]!);
+  };
+  /** Length of each edge in km, same layout as mesh.nbrIndex. */
+  const edgeKm = new Float64Array(mesh.nbrIndex.length);
+  for (let c = 0; c < mesh.count; c++) for (let k = mesh.nbrOffset[c]!; k < mesh.nbrOffset[c + 1]!; k++) edgeKm[k] = dist(c, mesh.nbrIndex[k]!);
+
   function trySettle(
     year: number,
     from: number,
@@ -301,35 +325,32 @@ export function runHistory(
     const realm = realmOf(from);
     const race = cultures[origin.culture]!.race;
     // Explore outward by travel cost (Dijkstra, bounded by the expansion range).
-    const reached = new Map<number, number>([[origin.cell, 0]]);
-    const heap = new MinHeap(256);
-    heap.push(origin.cell, 0);
+    search++;
+    const heap = siteHeap;
+    heap.clear();
+    reach(origin.cell, 0);
+    const scoreOf = scoresFor(race);
     let best = -1;
     let bestScore = 0.9;
-    let bestReasons: SiteFactor[] = [];
     while (heap.size > 0) {
       const d = heap.peekKey();
       const c = heap.pop();
-      if (d > (reached.get(c) ?? Infinity)) continue;
+      if (d > costTo(c)) continue;
       if (!near[c] && (owner[c] === -1 || owner[c] === realm)) {
-        const site = scoreSite(world, sites, race, c);
-        const score = site.score * (1 - (0.35 * d) / EXPANSION_RANGE) + r.range(0, 0.25);
+        const score = scoreOf(c) * (1 - (0.35 * d) / EXPANSION_RANGE) + r.range(0, 0.25);
         if (score > bestScore) {
           bestScore = score;
           best = c;
-          bestReasons = site.reasons;
         }
       }
       for (let k = mesh.nbrOffset[c]!; k < mesh.nbrOffset[c + 1]!; k++) {
         const nb = mesh.nbrIndex[k]!;
         const nd = d + graph.cost[k]!;
-        if (nd <= EXPANSION_RANGE && nd < (reached.get(nb) ?? Infinity)) {
-          reached.set(nb, nd);
-          heap.push(nb, nd);
-        }
+        if (nd <= EXPANSION_RANGE && nd < costTo(nb)) reach(nb, nd);
       }
     }
     if (best < 0) return -1;
+    const bestReasons = scoreSite(world, sites, race, best).reasons;
     const s = createSettlement(year, origin.culture, realm, best, people, bestReasons, push, r);
     s.foundingEvent = record(
       'settlement.founded',
@@ -397,25 +418,30 @@ export function runHistory(
       .filter((s) => alive[s.id])
       .map((s) => ({ cell: s.cell, realm: realmOf(s.id), reach: reachOf(s.id) }));
     owner = computeTerritory(world, graph, sources);
-    border = new Map();
+    // Counted by number first: building a text key for every edge is slow on big maps.
+    const shared = new Map<number, number>();
+    const count = (a: number, b: number, n: number) => {
+      const key = a < b ? a * 65536 + b : b * 65536 + a;
+      shared.set(key, (shared.get(key) ?? 0) + n);
+    };
     for (let c = 0; c < mesh.count; c++) {
       const a = owner[c]!;
       if (a < 0) continue;
       for (let k = mesh.nbrOffset[c]!; k < mesh.nbrOffset[c + 1]!; k++) {
         const b = owner[mesh.nbrIndex[k]!]!;
-        if (b > a) border.set(pairKey(a, b), (border.get(pairKey(a, b)) ?? 0) + 1);
+        if (b > a) count(a, b, 1);
       }
     }
     // Towns of different realms close to each other also count as contact, even across water.
-    const living = settlements.filter((s) => alive[s.id]);
-    for (let i = 0; i < living.length; i++) {
-      for (let j = i + 1; j < living.length; j++) {
-        const a = realmOf(living[i]!.id);
-        const b = realmOf(living[j]!.id);
-        if (a === b || dist(living[i]!.cell, living[j]!.cell) > CONTACT_KM) continue;
-        border.set(pairKey(a, b), (border.get(pairKey(a, b)) ?? 0) + 2);
+    for (let i = 0; i < sources.length; i++) {
+      const { cell: ci, realm: a } = sources[i]!;
+      for (let j = i + 1; j < sources.length; j++) {
+        const { cell: cj, realm: b } = sources[j]!;
+        if (a === b || Math.abs(mesh.x[ci]! - mesh.x[cj]!) > CONTACT_KM || dist(ci, cj) > CONTACT_KM) continue;
+        count(a, b, 2);
       }
     }
+    border = new Map([...shared].map(([key, n]) => [pairKey(Math.floor(key / 65536), key % 65536), n]));
   }
 
   function endWar(key: string, war: War, year: number, causes: number[]) {
@@ -774,48 +800,41 @@ export function runHistory(
     const realm = realmOf(from);
     const race = cultures[origin.culture]!.race;
     const water = world.elevation.water;
-    const reached = new Map<number, number>();
-    const heap = new MinHeap(512);
+    search++;
+    const heap = siteHeap;
+    heap.clear();
+    const scoreOf = scoresFor(race);
     for (let k = mesh.nbrOffset[origin.cell]!; k < mesh.nbrOffset[origin.cell + 1]!; k++) {
       const nb = mesh.nbrIndex[k]!;
-      if (water[nb] && world.biome[nb] === 0) {
-        reached.set(nb, 0);
-        heap.push(nb, 0);
-      }
+      if (water[nb] && world.biome[nb] === 0) reach(nb, 0);
     }
     let best = -1;
     let bestScore = 0.7;
-    let bestReasons: SiteFactor[] = [];
     let bestKm = 0;
-    const tried = new Set<number>();
     while (heap.size > 0) {
       const d = heap.peekKey();
       const c = heap.pop();
-      if (d > (reached.get(c) ?? Infinity)) continue;
+      if (d > costTo(c)) continue;
       for (let k = mesh.nbrOffset[c]!; k < mesh.nbrOffset[c + 1]!; k++) {
         const nb = mesh.nbrIndex[k]!;
         if (!water[nb]) {
           // A landing: only on land no realm holds yet.
-          if (tried.has(nb) || near[nb] || owner[nb] !== -1 || d < 60) continue;
-          tried.add(nb);
-          const site = scoreSite(world, sites, race, nb);
-          const score = site.score * (1 - (0.3 * d) / COLONY_RANGE_KM) + r.range(0, 0.25);
+          if (triedStamp[nb] === search || near[nb] || owner[nb] !== -1 || d < 60) continue;
+          triedStamp[nb] = search;
+          const score = scoreOf(nb) * (1 - (0.3 * d) / COLONY_RANGE_KM) + r.range(0, 0.25);
           if (score > bestScore) {
             bestScore = score;
             best = nb;
-            bestReasons = site.reasons;
             bestKm = d;
           }
           continue;
         }
-        const nd = d + dist(c, nb);
-        if (nd <= COLONY_RANGE_KM && nd < (reached.get(nb) ?? Infinity)) {
-          reached.set(nb, nd);
-          heap.push(nb, nd);
-        }
+        const nd = d + edgeKm[k]!;
+        if (nd <= COLONY_RANGE_KM && nd < costTo(nb)) reach(nb, nd);
       }
     }
     if (best < 0) return -1;
+    const bestReasons = scoreSite(world, sites, race, best).reasons;
     const s = createSettlement(year, origin.culture, realm, best, people, bestReasons, 'colony', r);
     s.foundingEvent = record(
       'settlement.founded',
@@ -1644,6 +1663,8 @@ export function runHistory(
         if (!alive[a] || links[a]!.length >= MAX_TRADE_LINKS) continue;
         for (let b = a + 1; b < settlements.length; b++) {
           if (!alive[b] || links[b]!.length >= MAX_TRADE_LINKS || links[a]!.includes(b)) continue;
+          // Most pairs are far apart: rule them out cheaply before measuring.
+          if (Math.abs(mesh.x[settlements[a]!.cell]! - mesh.x[settlements[b]!.cell]!) > Math.max(SEA_TRADE_RANGE_KM, TRADE_RANGE_KM)) continue;
           const km = dist(settlements[a]!.cell, settlements[b]!.cell);
           const harbours = sites.factors.harbour[settlements[a]!.cell]! > 0 && sites.factors.harbour[settlements[b]!.cell]! > 0;
           if (km > (harbours ? SEA_TRADE_RANGE_KM : TRADE_RANGE_KM)) continue;

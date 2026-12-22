@@ -109,6 +109,19 @@ function printTown(api: ReturnType<typeof worldApi>, name: string, year: number)
   console.log(`\nWhy it's here\n  ${page.whyHere.event.year}: ${page.whyHere.event.text}`);
   console.log('\nKey moments');
   for (const e of page.keyMoments) console.log(`  ${e.year}: ${e.text}`);
+  if (page.inns.length) console.log('\nInns');
+  for (const i of page.inns) {
+    console.log(`  ${i.name} (${i.qualityName}, ${i.price}), kept by ${i.keeper.name}, who ${i.keeper.habit}`);
+    for (const r of i.rumours) console.log(`    "${r.text}"`);
+  }
+  if (page.hooks.length) console.log('\nHooks');
+  for (const k of page.hooks) console.log(`  ${k.title} (${k.where}): ${k.because.text} ${k.goal}`);
+  if (page.dungeon) {
+    console.log(`\nInside the ruin: ${page.dungeon.sizeName}`);
+    for (const x of page.dungeon.places) console.log(`  ${x.name}: ${x.line.text}`);
+    for (const x of page.dungeon.treasures) console.log(`  ${x.line.text}`);
+    console.log(`  Perhaps ${page.dungeon.tenants}`);
+  }
   console.log('\nHeld by');
   for (const o of page.owners) console.log(`  from ${o.from}: ${o.realm.name}`);
   return 0;

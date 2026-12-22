@@ -1,24 +1,11 @@
-import { createContext, useContext } from 'react';
+import { useContext } from 'react';
 import type { ArtifactPage, BeastPage, EraPage, EventPage, EventView, FigurePage, RealmPage, RegionPage, SettlementPage, TaleView, WorldApi } from '../gen/api';
 import { realmColour } from '../render/palette';
 import { MOOD_COLOUR, MOOD_LABEL, capFirst } from './eras';
+import { Nav } from './nav';
+import { Hooks, Inns, LineLink, RuinToExplore } from './Tavern';
 
-/** Links to realm, figure, beast, treasure, age and event pages, from anywhere in a panel. */
-export const Nav = createContext<{
-  onRealm: (id: number) => void;
-  onFigure: (id: number) => void;
-  onBeast: (id: number) => void;
-  onArtifact: (id: number) => void;
-  onAge: (id: number) => void;
-  onEvent: (id: number) => void;
-}>({
-  onRealm: () => {},
-  onFigure: () => {},
-  onBeast: () => {},
-  onArtifact: () => {},
-  onAge: () => {},
-  onEvent: () => {},
-});
+export { Nav } from './nav';
 
 const REASON_LABEL: Record<string, string> = {
   water: 'fresh water',
@@ -91,33 +78,16 @@ export function EventRow({ e, here, hereFigure, hereBeast, hereArtifact, more, o
 
 /** A story in prose. Each sentence opens the event behind it, and shows its place on the map while pointed at. */
 function TaleText({ tale, onFocus }: { tale: TaleView; onFocus: (cell: number | null) => void }) {
-  const nav = useContext(Nav);
   if (!tale.length) return null;
   return (
     <div className="tale">
       {tale.map((p, i) => (
         <p key={i}>
-          {p.map((l, j) => {
-            const open = () => {
-              onFocus(null);
-              nav.onEvent(l.event.id);
-            };
-            return (
-              <span key={j}>
-                <a
-                  role="link"
-                  tabIndex={0}
-                  title={`Year ${l.event.year}: the event behind this${l.more ? ` (and ${l.more} more)` : ''}`}
-                  onClick={open}
-                  onKeyDown={(e) => e.key === 'Enter' && open()}
-                  onMouseEnter={() => onFocus(l.event.cell)}
-                  onMouseLeave={() => onFocus(null)}
-                >
-                  {l.text}
-                </a>{' '}
-              </span>
-            );
-          })}
+          {p.map((l, j) => (
+            <span key={j}>
+              <LineLink line={l} onFocus={onFocus} />{' '}
+            </span>
+          ))}
         </p>
       ))}
       <p className="hint">Tap a sentence for the event behind it.</p>
@@ -474,6 +444,10 @@ export function TownPanel({ api, page, onBack, onYear, onTown, onFocus }: TownPa
         ))}
       </p>
 
+      {page.dungeon && <RuinToExplore api={api} d={page.dungeon} onTown={onTown} onFocus={onFocus} />}
+      {st && st.tier !== 'ruin' && <Inns inns={page.inns} onFocus={onFocus} />}
+      <Hooks hooks={page.hooks} onFocus={onFocus} />
+
       <h3>Key moments</h3>
       {page.keyMoments.length ? (
         <ul className="events">
@@ -483,6 +457,26 @@ export function TownPanel({ api, page, onBack, onYear, onTown, onFocus }: TownPa
         </ul>
       ) : (
         <p className="muted">Nothing much has happened here yet.</p>
+      )}
+
+      {page.people.length > 0 && (
+        <>
+          <h3>Who made history here</h3>
+          <ul className="plain who">
+            {page.people.map((x) => (
+              <li key={x.figure.id} onMouseEnter={() => onFocus(x.event.cell)} onMouseLeave={() => onFocus(null)}>
+                <Person api={api} id={x.figure.id} />
+                <span className="muted">
+                  {' '}
+                  {x.event.year}: {x.event.text}{' '}
+                  <button className="link" onClick={() => nav.onEvent(x.event.id)}>
+                    more
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       {page.owners.length > 1 && (
