@@ -126,6 +126,13 @@ ul.things li.lost .known { color: #8a5a10; font-style: italic; }
 .setup .heads { font-size: 0.8rem; color: #6b5636; }
 .setup .races label { display: grid; grid-template-columns: 1fr 4.2rem; align-items: center; gap: 0.5rem; }
 .setup .races input { width: 100%; min-width: 0; }
+@media (max-width: 34rem) {
+  .setup .heads { display: none; }
+  .setup .race { grid-template-columns: 1fr; gap: 0.1rem; margin-bottom: 0.4rem; }
+  .setup .races label { grid-template-columns: 5rem 1fr 4.2rem; }
+  .setup .races label::before { content: 'How many'; font-size: 0.8rem; color: #6b5636; }
+  .setup .races label + label::before { content: 'How strong'; }
+}
 .setup .choice { display: flex; flex: 1; }
 .setup .choice button { flex: 1; font: inherit; padding: 0.25rem 0.5rem; background: #fbf6e8; color: inherit; border: 1px solid #8a6d3b; cursor: pointer; }
 .setup .choice button + button { border-left: none; }

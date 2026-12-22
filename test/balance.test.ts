@@ -53,6 +53,8 @@ describe('balance', () => {
         const cause = w.history.events[e.causes[0]!]!;
         expect(cause.type).toBe('settlement.conquered');
         expect(cause.place!.settlement).toBe(seat);
+        // The years of rule never reach back past the realm that ruled.
+        expect(Number(e.facts.years)).toBeLessThanOrEqual(e.year - w.history.realms[e.actors.find((a) => a.role === 'realm')!.ref.id]!.founded);
         const rebel = w.history.realms[e.actors.find((a) => a.role === 'rebel')!.ref.id]!;
         const parent = w.history.realms[rebel.parent]!;
         expect(rebel.culture).toBe(w.history.settlements[seat]!.culture);
@@ -71,5 +73,20 @@ describe('balance', () => {
   it('has no risings when wars are forbidden', () => {
     const w = generateWorld({ seed: 'bl-1', cells: 4000, historyYears: 300 }, [{ kind: 'forbid', eventType: 'war.declared', from: 100, to: 300 }]);
     expect(w.history.events.some((e) => (e.type === 'uprising' || e.type === 'civil.war') && e.year >= 100)).toBe(false);
+  });
+
+  it('goes to war to take back a town over the day it was lost, not the day it was won', () => {
+    for (const w of normal) {
+      const h = w.history;
+      for (const e of h.events) {
+        if (e.type !== 'war.declared' || e.facts.reason !== 'reclaim') continue;
+        const att = e.actors.find((a) => a.role === 'attacker')!.ref.id;
+        const town = h.settlements.find((s) => s.name === e.facts.about)!;
+        const lost = h.events[e.causes[0]!]!;
+        const i = town.owners.findIndex((o) => o.event === lost.id);
+        expect(i).toBeGreaterThan(0);
+        expect(town.owners[i - 1]!.realm).toBe(att);
+      }
+    }
   });
 });

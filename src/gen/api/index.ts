@@ -866,13 +866,7 @@ export function worldApi(world: World): WorldApi {
         .sort((a, b) => a.year - b.year || a.id - b.id);
       const owners = s.owners
         .filter((o) => o.year <= year)
-        .map((o, i) => {
-          const ev =
-            i === 0
-              ? h.events[s.foundingEvent]!
-              : touching.find((e) => e.type === 'settlement.conquered' && e.year === o.year) ?? h.events[s.foundingEvent]!;
-          return { from: o.year, realm: realmInfo(o.realm), event: view(ev) };
-        });
+        .map((o) => ({ from: o.year, realm: realmInfo(o.realm), event: view(h.events[o.event >= 0 ? o.event : s.foundingEvent]!) }));
       const first = Math.ceil(s.founded / POP_STEP) * POP_STEP;
       const census = s.population
         .map((p, i) => ({ year: first + i * POP_STEP, population: p }))

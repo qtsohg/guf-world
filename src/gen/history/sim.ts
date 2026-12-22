@@ -271,7 +271,7 @@ export function runHistory(
       foundingEvent: -1,
       reasons,
       push,
-      owners: [{ year, realm }],
+      owners: [{ year, realm, event: -1 }],
       ruined: null,
       population: [],
       temple: [],
@@ -648,9 +648,10 @@ export function runHistory(
     const id = rebel.id;
     rebel.foundingEvent = ev;
     rebel.capitals[0]!.event = ev;
-    for (const t of side) settlements[t]!.owners.push({ year, realm: id });
+    for (const t of side) settlements[t]!.owners.push({ year, realm: id, event: ev });
     for (let o = 0; o < id; o++) {
-      const inherited = raceOfRealm(realm) === raceOfRealm(id) ? (relations.get(pairKey(o, realm)) ?? 0) : raceAffinity(raceOfRealm(o), raceOfRealm(id));
+      // Rivals for a crown keep the old realm's friends and foes; a freed people starts afresh.
+      const inherited = realms[realm]!.culture === rebel.culture ? (relations.get(pairKey(o, realm)) ?? 0) : raceAffinity(raceOfRealm(o), raceOfRealm(id));
       relations.set(pairKey(o, id), inherited);
     }
     relations.set(pairKey(realm, id), -0.8);
@@ -668,6 +669,17 @@ export function runHistory(
     wars.set(pairKey(realm, id), { attacker: realm, defender: id, start: year, declared, exhaustion: [0, 0], gains: 0 });
   }
 
+  /** The conquest that put a town under its present rulers, even if a civil war has passed it on since; -1 if it is held freely. */
+  function takenBy(t: number): number {
+    const owners = settlements[t]!.owners;
+    for (let i = owners.length - 1; i > 0; i--) {
+      const type = events[owners[i]!.event]!.type;
+      if (type === 'settlement.conquered') return owners[i]!.event;
+      if (type !== 'civil.war') return -1;
+    }
+    return -1;
+  }
+
   /**
    * Conquered towns remember whose they were. The more of a realm is held
    * against its people's will, the likelier they rise, the more so under a
@@ -677,7 +689,8 @@ export function runHistory(
     const own = realms[realm]!.culture;
     const towns = aliveIn(realm);
     const capital = capitalOf(realm);
-    const restless = towns.filter((t) => t !== capital && settlements[t]!.culture !== own && settlements[t]!.owners.length > 1 && year - settlements[t]!.owners.at(-1)!.year >= COWED_YEARS);
+    const heldSince = (t: number) => settlements[t]!.owners.at(-1)!.year;
+    const restless = towns.filter((t) => t !== capital && settlements[t]!.culture !== own && year - heldSince(t) >= COWED_YEARS && takenBy(t) >= 0);
     if (restless.length < 3) return;
     const atWar = [...wars.values()].some((w) => w.attacker === realm || w.defender === realm);
     const chance =
@@ -692,24 +705,21 @@ export function runHistory(
     if (!r.chance(Math.min(0.5, chance))) return;
     // The old seats rise first, then the biggest towns; a strong people rises more readily.
     const weight = (t: number) => pop[t]! * mightOf(cultures[settlements[t]!.culture]!.race) * (realms.some((x) => x.capitals.some((c) => c.settlement === t)) ? 3 : 1);
-    const seat = restless.reduce((a, b) => (weight(b) > weight(a) ? b : a));
-    const culture = settlements[seat]!.culture;
-    const race = cultures[culture]!.race;
+    const raceOf = (t: number) => cultures[settlements[t]!.culture]!.race;
+    const kin = (t: number) => restless.filter((x) => raceOf(x) === raceOf(t) && dist(settlements[x]!.cell, settlements[t]!.cell) < UPRISING_KM);
+    // Nobody rises alone: the seat needs kin around it.
+    const seat = [...restless].sort((a, b) => weight(b) - weight(a) || a - b).find((t) => kin(t).length >= 3);
     // A rising is a war: a story edit that forbids wars keeps the peace.
-    if (!allowed('war.declared', year, [realm])) return;
+    if (seat === undefined || towns.length < 4 || !allowed('war.declared', year, [realm])) return;
+    const culture = settlements[seat]!.culture;
+    const race = raceOf(seat);
     const near = (t: number) => dist(settlements[t]!.cell, settlements[seat]!.cell);
-    const side = restless
-      .filter((t) => cultures[settlements[t]!.culture]!.race === race && near(t) < UPRISING_KM)
+    const side = kin(seat)
       .sort((a, b) => near(a) - near(b) || a - b)
       .slice(0, Math.max(3, Math.floor(towns.length * 0.4)));
-    if (side.length < 3 || towns.length - side.length < 1) return;
-    // Why: the day the seat was taken from its own people.
-    let taken = -1;
-    for (let i = events.length - 1; i >= 0 && taken < 0; i--) {
-      const e = events[i]!;
-      if (e.type === 'settlement.conquered' && e.place?.settlement === seat) taken = i;
-    }
-    if (taken < 0) return;
+    // Why: the day the seat was taken from its own people, and any civil war that passed it on since.
+    const taken = takenBy(seat);
+    const passed = settlements[seat]!.owners.at(-1)!.event;
     const rebel = foundRebelRealm(realm, culture, seat, year, pickGovernment(race, r));
     const leader = newFigure(rebel.id, 'claimant', year, -1, r);
     const ev = record(
@@ -721,7 +731,7 @@ export function runHistory(
         { role: 'leader', ref: { kind: 'figure', id: leader.id } },
         { role: 'seat', ref: { kind: 'settlement', id: seat } },
       ],
-      [taken],
+      passed === taken ? [taken] : [taken, passed],
       {
         realm: realms[realm]!.name,
         rebel: rebel.name,
@@ -729,7 +739,7 @@ export function runHistory(
         seat: settlements[seat]!.name,
         race,
         towns: side.length,
-        years: year - events[taken]!.year,
+        years: year - heldSince(seat),
         pop: Math.round(side.reduce((a, t) => a + pop[t]!, 0)),
       },
       { cell: settlements[seat]!.cell, settlement: seat },
@@ -1764,12 +1774,11 @@ export function runHistory(
             .filter((g) => g.holder === att && g.against === def && g.weight >= 0.25)
             .sort((x, y) => y.weight - x.weight || x.event - y.event)[0];
           const lost = aliveIn(def).find((t) => settlements[t]!.owners.some((o) => o.realm === att));
+          // The day it slipped from the attacker's hands: a conquest, a civil war or a rising.
           let lostEvent = -1;
           if (lost !== undefined) {
-            for (let i = events.length - 1; i >= 0 && lostEvent < 0; i--) {
-              const e = events[i]!;
-              if (e.type === 'settlement.conquered' && e.place?.settlement === lost) lostEvent = i;
-            }
+            const owners = settlements[lost]!.owners;
+            lostEvent = owners[owners.map((o) => o.realm).lastIndexOf(att) + 1]?.event ?? -1;
           }
           const recentFamine = aliveIn(att).map((s) => lastFamine[s]!).find((f) => year - f.year <= 6 && f.id >= 0);
           const frontier = [...aliveIn(att), ...aliveIn(def)]
@@ -1975,7 +1984,6 @@ export function runHistory(
             }
             war.gains++;
           } else if (allowed('settlement.conquered', year, [att, def])) {
-            T.owners.push({ year, realm: att });
             last = record(
               'settlement.conquered',
               year,
@@ -1988,6 +1996,7 @@ export function runHistory(
               { name: T.name, attacker: realms[att]!.name, defender: realms[def]!.name, pop: Math.round(pop[target]!) },
               { cell: T.cell, settlement: target },
             );
+            T.owners.push({ year, realm: att, event: last });
             addGrudge(def, att, last, wasCapital ? 0.9 : 0.5, T.name);
             if (wasCapital) seatFalls(def, target, year, last, att);
             if (wasCapital) war.exhaustion[1 - i] = war.exhaustion[1 - i]! + 0.3;

@@ -210,7 +210,7 @@ const dwarf: Race = {
   - *Strength in war*, one slider per race (0.5 = weak, 1 = as they are, 3 = crushing). It multiplies their armies and garrisons, holds down risings against them, and makes their own risings likelier to lead.
   - *Empires*: **Many rivals**, **Rise and fall** (default) or **One crown**. This sets how far from home soldiers still count (`exp(-distance / reach)`, so a great empire is no stronger at its edge than its near towns) and how readily conquered peoples rise.
   - *Uprisings*: towns taken from another culture can rise together, restore an old realm or found a new one, and are at war with their old rulers at once. The event's cause is the conquest that took the seat.
-  - Measured on 8 worlds of 16k cells after 1,000 years, the share of people ruled by the leading race: One crown (how every world ran before 0.9) 89%, Rise and fall 61%, Many rivals 45%, The Shadow Wins 99% orc.
+  - Measured on 8 worlds of 16k cells after 1,000 years, the share of people ruled by the leading race: One crown (how every world ran before 0.9) 89%, Rise and fall 54%, Many rivals 43%, The Shadow Wins 99% orc.
 - **Seeding:** each race gets a number of founding cultures based on its weight, placed on the best-scoring cells for that race and kept apart from each other.
 - **Cultures:** each founding group gets a name, a naming language, values (the things it admires and despises), and a religion drawn from a generated pantheon.
 
