@@ -198,6 +198,39 @@ ul.things li.lost .known { color: #8a5a10; font-style: italic; }
 .tale { margin: 0.8rem 0 1rem; line-height: 1.6; font-size: 1.02rem; }
 .tale p { margin: 0 0 0.7rem; }
 .tale p:first-child::first-letter { float: left; font-size: 3rem; line-height: 0.85; padding: 0.15rem 0.45rem 0 0; color: var(--accent); }
-.tale a { color: inherit; cursor: pointer; text-decoration: none; border-radius: 2px; }
-.tale a:hover, .tale a:focus-visible { background: #f3dfae; outline: none; box-shadow: 0 0 0 2px #f3dfae; }
+.line { color: inherit; cursor: pointer; text-decoration: none; border-radius: 2px; }
+.line:hover, .line:focus-visible { background: #f3dfae; outline: none; box-shadow: 0 0 0 2px #f3dfae; }
 .tale .hint { font-size: 0.8rem; color: var(--muted); font-style: italic; }
+
+/* Inns, hooks and ruins to explore. */
+.inn, .adventure { margin: 0 0 0.7rem; padding: 0.6rem 0.7rem; background: #f7f0de; border: 1px solid #d3c6a6; border-radius: 4px; }
+.inn { display: grid; grid-template-columns: auto 1fr; column-gap: 0.7rem; align-items: center; }
+.inn > p, .inn > blockquote { grid-column: 1 / -1; }
+.inn h4, .adventure h4 { margin: 0; font-size: 1.1rem; font-weight: normal; }
+.inn p, .adventure p { margin: 0.25rem 0 0; }
+.inn blockquote { margin: 0.4rem 0 0; padding-left: 0.7rem; border-left: 3px solid #c9a86a; font-style: italic; }
+.label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); margin-right: 0.2rem; }
+.inn + .hint, .dungeon .hint { margin-top: 0.4rem; }
+.adventure { border-left: 4px solid #8a6d3b; }
+.adventure.beast, .adventure.war { border-left-color: #a8483a; }
+.adventure.treasure, .adventure.star { border-left-color: #b08a35; }
+.adventure.ruin, .adventure.missing { border-left-color: #6f655a; }
+.adventure > p:first-child { margin: 0; font-size: 0.8rem; }
+.adventure .goal { font-style: italic; }
+.places { margin: 0.4rem 0 0.6rem; padding-left: 1.3rem; }
+.places li { margin: 0.35rem 0; }
+.places strong, .dungeon > p > strong { font-weight: normal; color: #6b2a18; }
+.who li { margin: 0.4rem 0; }
+
+/* Size and speed. */
+.status button { font: inherit; color: inherit; background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline dotted; }
+.footprint { left: auto; right: 1rem; width: 28rem; }
+.footprint p { margin: 0.5rem 0; line-height: 1.45; }
+.footprint .split { display: flex; height: 0.8rem; margin: 0.7rem 0; border-radius: 3px; overflow: hidden; }
+.footprint table { width: 100%; border-collapse: collapse; margin-top: 0.8rem; }
+.footprint caption { text-align: left; font-size: 0.8rem; color: #6b5636; padding-bottom: 0.2rem; }
+.footprint th { text-align: left; font-weight: normal; font-size: 0.8rem; color: #6b5636; }
+.footprint td { padding: 0.2rem 0.4rem 0.2rem 0; white-space: nowrap; }
+.footprint td:nth-child(2) { width: 9.5rem; }
+.footprint tr.on td { background: #ead9ae; }
+.footprint .gauge { display: inline-block; height: 0.6rem; background: #8a6d3b; border-radius: 2px; vertical-align: baseline; }

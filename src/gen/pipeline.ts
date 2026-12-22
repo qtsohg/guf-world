@@ -12,6 +12,7 @@ import { buildRivers } from './rivers/rivers';
 import { buildResources } from './resources/resources';
 import { buildTectonics } from './tectonics/tectonics';
 import { Rng } from './rng';
+import { buffersIn } from './util/buffers';
 import { GENERATOR_VERSION, normaliseSettings, type Settings } from './settings';
 import type { World } from './world';
 
@@ -78,12 +79,5 @@ export function generateWorld(
 
 /** Every typed array a world holds, for posting from the worker without copying. */
 export function transferables(world: World): ArrayBuffer[] {
-  const out = new Set<ArrayBuffer>();
-  const walk = (v: unknown) => {
-    if (ArrayBuffer.isView(v)) out.add(v.buffer as ArrayBuffer);
-    else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') Object.values(v).forEach(walk);
-  };
-  walk(world);
-  return [...out];
+  return buffersIn(world);
 }

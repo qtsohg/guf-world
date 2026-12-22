@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { RACE_IDS, RACES } from '../gen/peoples/races';
+import { guessBytes, guessMs, inMB, inTime } from './cost';
 import { applyPreset, PRESETS, presetOf, type Settings } from '../gen/settings';
 
-const YEARS = [100, 200, 300, 500, 1000];
+const YEARS = [100, 200, 300, 500, 1000, 2000];
 const MIGHT_LABEL = (m: number) => (m < 1 ? 'weak' : m === 1 ? 'normal' : m < 2 ? 'strong' : m < 3 ? 'mighty' : 'crushing');
 const EMPIRES: { id: Settings['empires']; name: string; blurb: string }[] = [
   { id: 'rival', name: 'Many rivals', blurb: 'Armies fight badly far from home and conquered peoples rise often. Borders shift, but nobody rules the world.' },
@@ -16,7 +17,7 @@ const WEIGHT_LABEL = (w: number) => (w === 0 ? 'none' : w < 1 ? 'few' : w === 1 
  * strong each people is, how big empires get, and how long history runs. Changes wait for "Make this world", since
  * every change means a new history.
  */
-export function WorldSetup({ settings, onApply, onClose }: { settings: Settings; onApply: (s: Settings) => void; onClose: () => void }) {
+export function WorldSetup({ settings, last, onApply, onClose }: { settings: Settings; last: { size: Settings; ms: number } | null; onApply: (s: Settings) => void; onClose: () => void }) {
   const [draft, setDraft] = useState<Settings>(settings);
   const preset = presetOf(draft);
   const changed =
@@ -120,7 +121,7 @@ export function WorldSetup({ settings, onApply, onClose }: { settings: Settings;
         <button disabled={!changed || empty} onClick={() => onApply(draft)}>
           Make this world
         </button>
-        <span className="hint">{empty ? 'A world needs at least one people.' : 'Same land, new peoples and history.'}</span>
+        <span className="hint">{empty ? 'A world needs at least one people.' : `Same land, new peoples and history.${last ? ` About ${inTime(guessMs(draft, last))} and ${inMB(guessBytes(draft))}.` : ''}`}</span>
       </footer>
     </div>
   );
