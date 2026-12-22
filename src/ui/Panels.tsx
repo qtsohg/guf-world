@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { ArtifactPage, BeastPage, EraPage, EventPage, EventView, FigurePage, RealmPage, RegionPage, SettlementPage, WorldApi } from '../gen/api';
+import type { ArtifactPage, BeastPage, EraPage, EventPage, EventView, FigurePage, RealmPage, RegionPage, SettlementPage, TaleView, WorldApi } from '../gen/api';
 import { realmColour } from '../render/palette';
 import { MOOD_COLOUR, MOOD_LABEL, capFirst } from './eras';
 
@@ -86,6 +86,42 @@ export function EventRow({ e, here, hereFigure, hereBeast, hereArtifact, more, o
         )}
       </span>
     </li>
+  );
+}
+
+/** A story in prose. Each sentence opens the event behind it, and shows its place on the map while pointed at. */
+function TaleText({ tale, onFocus }: { tale: TaleView; onFocus: (cell: number | null) => void }) {
+  const nav = useContext(Nav);
+  if (!tale.length) return null;
+  return (
+    <div className="tale">
+      {tale.map((p, i) => (
+        <p key={i}>
+          {p.map((l, j) => {
+            const open = () => {
+              onFocus(null);
+              nav.onEvent(l.event.id);
+            };
+            return (
+              <span key={j}>
+                <a
+                  role="link"
+                  tabIndex={0}
+                  title={`Year ${l.event.year}: the event behind this${l.more ? ` (and ${l.more} more)` : ''}`}
+                  onClick={open}
+                  onKeyDown={(e) => e.key === 'Enter' && open()}
+                  onMouseEnter={() => onFocus(l.event.cell)}
+                  onMouseLeave={() => onFocus(null)}
+                >
+                  {l.text}
+                </a>{' '}
+              </span>
+            );
+          })}
+        </p>
+      ))}
+      <p className="hint">Tap a sentence for the event behind it.</p>
+    </div>
   );
 }
 
@@ -227,6 +263,7 @@ export function RealmPanel({ api, page, onBack, onYear, onTown, onFocus }: Realm
           .
         </p>
       )}
+      <TaleText tale={page.tale} onFocus={onFocus} />
       {!page.exists ? (
         <p className="muted">{page.year < r.founded ? 'Not yet founded in this year.' : 'It no longer exists in this year.'}</p>
       ) : (
@@ -349,7 +386,8 @@ export function FigurePanel({ api, page, year, onBack, onYear, onTown, onFocus }
           Child of <Person api={api} id={page.parent.id} />.
         </p>
       )}
-      <h3>Deeds</h3>
+      <TaleText tale={page.tale} onFocus={onFocus} />
+      <h3>On record</h3>
       <ul className="events">
         {page.deeds.map((e) => (
           <EventRow key={e.id} e={e} hereFigure={f.id} onYear={onYear} onTown={onTown} onFocus={onFocus} />
@@ -651,6 +689,7 @@ export function BeastPanel({ api, page, year, onBack, onYear, onTown, onFocus }:
       <button className="link" style={{ marginLeft: 0 }} onMouseEnter={() => onFocus(b.lair)} onMouseLeave={() => onFocus(null)}>
         Show the lair on the map
       </button>
+      <TaleText tale={page.tale} onFocus={onFocus} />
       {b.villain && (
         <p>
           Once the sorcerer <Person api={api} id={b.villain.id} />.
@@ -676,7 +715,7 @@ export function BeastPanel({ api, page, year, onBack, onYear, onTown, onFocus }:
           </ul>
         </>
       )}
-      <h3>Its story</h3>
+      <h3>On record</h3>
       <ul className="events">
         {page.deeds.map((e) => (
           <EventRow key={e.id} e={e} hereBeast={b.id} onYear={onYear} onTown={onTown} onFocus={onFocus} />
@@ -711,7 +750,8 @@ export function ArtifactPanel({ api, page, year, onBack, onYear, onTown, onFocus
       <p className={a.lost ? 'hook' : ''}>
         Now {a.where}.{a.lost ? ' Nobody has found it yet: a treasure for a party to seek.' : ''}
       </p>
-      <h3>Its story</h3>
+      <TaleText tale={page.tale} onFocus={onFocus} />
+      <h3>On record</h3>
       <ul className="events">
         {page.story.map((e) => (
           <EventRow key={e.id} e={e} hereArtifact={a.id} onYear={onYear} onTown={onTown} onFocus={onFocus} />
@@ -770,17 +810,7 @@ export function EraPanel({ api, page, year, onBack, onYear, onTown, onFocus }: E
         </button>
         .
       </p>
-      {era.event && (
-        <>
-          <h3>How it began</h3>
-          <p>
-            {era.event.text}{' '}
-            <button className="link" onClick={() => nav.onEvent(era.event!.id)}>
-              more
-            </button>
-          </p>
-        </>
-      )}
+      <TaleText tale={page.tale} onFocus={onFocus} />
       <h3>In these {era.to - era.from + 1} years</h3>
       <p>
         {plural(counts.wars, 'war')} and {plural(counts.battles, 'battle')}, {plural(counts.disasters, 'disaster')}. {plural(counts.founded, 'town was', 'towns were')} founded and{' '}

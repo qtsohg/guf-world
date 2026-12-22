@@ -2,7 +2,7 @@ import type { HistEvent } from '../history/types';
 import { RACES, type RaceId, type SiteFactor } from '../peoples/races';
 
 /**
- * Event prose: one template per event type for M1 (variety comes in M5).
+ * Event prose: a sentence per event, with a few wordings for the common kinds.
  * Text is built only from the event's own facts, so every sentence has an
  * event behind it.
  */
@@ -87,6 +87,8 @@ export function describeEvent(e: HistEvent): string {
   const f = e.facts;
   const s = (k: string) => String(f[k] ?? '');
   const n = (k: string) => Number(f[k] ?? 0).toLocaleString('en-GB');
+  // The same event always reads the same way; two of a kind need not.
+  const vary = (...options: string[]) => options[(Math.imul(e.id + 1, 0x9e3779b1) >>> 16) % options.length]!;
   switch (e.type) {
     case 'realm.founded':
       return `The ${RACES[s('race') as RaceId]?.plural ?? 'founders'} founded the ${s('realm')}, with ${s('capital')} as its seat.`;
@@ -111,9 +113,11 @@ export function describeEvent(e: HistEvent): string {
     case 'drought':
       return `A drought gripped the land for ${n('radiusKm')} km around.`;
     case 'famine':
-      return `Famine struck ${s('name')}; ${n('deaths')} died.`;
-    case 'war.declared':
-      return `The ${s('attacker')} declared war on the ${s('defender')}, ${(WAR_REASON[s('reason')] ?? WAR_REASON.ambition!)(s('about'))}.`;
+      return vary(`Famine struck ${s('name')}; ${n('deaths')} died.`, `Hunger came to ${s('name')}, and ${n('deaths')} died of it.`, `The stores ran out in ${s('name')}; ${n('deaths')} starved.`);
+    case 'war.declared': {
+      const why = (WAR_REASON[s('reason')] ?? WAR_REASON.ambition!)(s('about'));
+      return vary(`The ${s('attacker')} declared war on the ${s('defender')}, ${why}.`, `The ${s('attacker')} went to war with the ${s('defender')}, ${why}.`, `The ${s('attacker')} marched on the ${s('defender')}, ${why}.`);
+    }
     case 'battle': {
       const won = s('victor') === 'attacker';
       const led = s('general') ? `, led by ${s('general')}` : '';
@@ -122,9 +126,9 @@ export function describeEvent(e: HistEvent): string {
         : `At the ${s('name')} the ${s('attacker')} were thrown back by the ${s('defender')}${led} (${n('attackerLosses')} and ${n('defenderLosses')} fell).`;
     }
     case 'settlement.conquered':
-      return `The ${s('attacker')} took ${s('name')} from the ${s('defender')}.`;
+      return vary(`The ${s('attacker')} took ${s('name')} from the ${s('defender')}.`, `${s('name')} fell to the ${s('attacker')}, and the ${s('defender')} lost it.`, `The ${s('defender')} lost ${s('name')} to the ${s('attacker')}.`);
     case 'settlement.razed':
-      return `The ${s('attacker')} razed ${s('name')} to the ground; it is a ruin to this day.`;
+      return vary(`The ${s('attacker')} razed ${s('name')} to the ground; it is a ruin to this day.`, `The ${s('attacker')} tore ${s('name')} down and left it empty; it was never rebuilt.`, `${s('name')} was razed by the ${s('attacker')}; only its ruins remain.`);
     case 'peace':
       return Number(f.gains) > 0
         ? `After ${n('years')} years of war, the ${s('defender')} made peace with the ${s('attacker')}, who kept what they had taken.`

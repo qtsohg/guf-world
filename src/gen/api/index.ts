@@ -4,6 +4,7 @@ import { BIOME_INFO, Biome as BiomeId, type Biome } from '../biomes/biomes';
 import { REGION_KIND_NAMES, RegionKind as RegionKindId, type RegionKind } from '../regions/regions';
 import { TIER_NAMES, tierOf } from '../history/sim';
 import { POP_STEP, type EventType, type HistEvent, type Settlement } from '../history/types';
+import { storyteller, type Tale } from '../lore/tales';
 import { describeEvent } from '../lore/text';
 import { RACES, type RaceId, type SiteFactor } from '../peoples/races';
 import { DEPOSIT_NAMES, type Deposit, type StrategicKind } from '../resources/resources';
@@ -217,7 +218,17 @@ export interface EraView {
   event: EventView | null;
 }
 
+/** One line of a tale, with the event it rests on (and how many more). */
+export interface TaleLineView {
+  text: string;
+  event: { id: number; year: number; cell: number | null };
+  more: number;
+}
+/** A story told from recorded events, in paragraphs. */
+export type TaleView = TaleLineView[][];
+
 export interface EraPage {
+  tale: TaleView;
   era: EraView;
   highlights: EventView[];
   /** The people who shaped it, ranked by what they did in it. */
@@ -279,6 +290,7 @@ export interface BeastView {
 }
 
 export interface BeastPage {
+  tale: TaleView;
   beast: BeastView;
   deeds: EventView[];
   /** Treasures in its hoard now (or left in its lair). */
@@ -299,6 +311,7 @@ export interface ArtifactView {
 }
 
 export interface ArtifactPage {
+  tale: TaleView;
   artifact: ArtifactView;
   /** Every change of hands, in order. */
   story: EventView[];
@@ -335,6 +348,7 @@ export interface FigureView {
 }
 
 export interface FigurePage {
+  tale: TaleView;
   figure: FigureView;
   parent: FigureView | null;
   /** Every event they took part in, in time order. */
@@ -342,6 +356,7 @@ export interface FigurePage {
 }
 
 export interface RealmPage {
+  tale: TaleView;
   realm: RealmInfo;
   year: number;
   /** Whether it exists in the year. */
@@ -727,6 +742,16 @@ export function worldApi(world: World): WorldApi {
     };
   };
 
+  // Built on first use: most worlds are looked at on the map before anyone opens a page.
+  let teller: ReturnType<typeof storyteller> | null = null;
+  const tell = (pick: (t: ReturnType<typeof storyteller>) => Tale): TaleView =>
+    pick((teller ??= storyteller(world))).map((p) =>
+      p.map((l) => {
+        const e = h.events[l.events[0]!]!;
+        return { text: l.text, event: { id: e.id, year: e.year, cell: e.place?.cell ?? null }, more: l.events.length - 1 };
+      }),
+    );
+
   const DISASTERS = new Set<EventType>(['eruption', 'earthquake', 'tsunami', 'flood', 'plague', 'wildfire', 'winter', 'star.fell']);
 
   /** The great events of an age, at most two of a kind so it reads as more than a list of foundings. */
@@ -933,6 +958,7 @@ export function worldApi(world: World): WorldApi {
     figurePage(id) {
       const f = h.figures[id]!;
       return {
+        tale: tell((t) => t.figureTale(id)),
         figure: figureView(id),
         parent: f.parent >= 0 ? figureView(f.parent) : null,
         deeds: (eventsByFigure.get(id) ?? []).slice().sort((a, b) => a.year - b.year || a.id - b.id).map(view),
@@ -981,6 +1007,7 @@ export function worldApi(world: World): WorldApi {
         .sort((a, b) => a.year - b.year || a.id - b.id)
         .map(view);
       return {
+        tale: tell((t) => t.realmTale(id, year)),
         realm: realmInfo(id),
         year,
         exists,
@@ -1056,6 +1083,7 @@ export function worldApi(world: World): WorldApi {
       const inside = (y: number | null) => y !== null && y >= era.from && y <= era.to;
       const events = h.events.filter((e) => inside(e.year));
       return {
+        tale: tell((t) => t.eraTale(id)),
         era,
         highlights: eraHighlights(era, 12),
         people: notablePeople(era.from, era.to, 6),
@@ -1086,6 +1114,7 @@ export function worldApi(world: World): WorldApi {
     beast: beastView,
     beastPage(id) {
       return {
+        tale: tell((t) => t.beastTale(id)),
         beast: beastView(id),
         deeds: (eventsByBeast.get(id) ?? []).map(view),
         hoard: (h.artifacts ?? []).filter((a) => {
@@ -1096,7 +1125,7 @@ export function worldApi(world: World): WorldApi {
     },
     artifact: artifactView,
     artifactPage(id) {
-      return { artifact: artifactView(id), story: (eventsByArtifact.get(id) ?? []).map(view) };
+      return { tale: tell((t) => t.artifactTale(id)), artifact: artifactView(id), story: (eventsByArtifact.get(id) ?? []).map(view) };
     },
     faith: faithView,
     beastsAt(year) {
