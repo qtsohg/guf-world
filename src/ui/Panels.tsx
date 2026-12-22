@@ -1,18 +1,23 @@
 import { createContext, useContext } from 'react';
-import type { ArtifactPage, BeastPage, EventView, FigurePage, RealmPage, RegionPage, SettlementPage, WorldApi } from '../gen/api';
+import type { ArtifactPage, BeastPage, EraPage, EventPage, EventView, FigurePage, RealmPage, RegionPage, SettlementPage, WorldApi } from '../gen/api';
 import { realmColour } from '../render/palette';
+import { MOOD_COLOUR, MOOD_LABEL, capFirst } from './eras';
 
-/** Links to realm, figure, beast and treasure pages, from anywhere in a panel. */
+/** Links to realm, figure, beast, treasure, age and event pages, from anywhere in a panel. */
 export const Nav = createContext<{
   onRealm: (id: number) => void;
   onFigure: (id: number) => void;
   onBeast: (id: number) => void;
   onArtifact: (id: number) => void;
+  onAge: (id: number) => void;
+  onEvent: (id: number) => void;
 }>({
   onRealm: () => {},
   onFigure: () => {},
   onBeast: () => {},
   onArtifact: () => {},
+  onAge: () => {},
+  onEvent: () => {},
 });
 
 const REASON_LABEL: Record<string, string> = {
@@ -34,12 +39,14 @@ interface EventRowProps {
   hereFigure?: number;
   hereBeast?: number;
   hereArtifact?: number;
+  /** Offer a link to the event's own page. */
+  more?: boolean;
   onYear: (y: number) => void;
   onTown: (id: number) => void;
   onFocus: (cell: number | null) => void;
 }
 
-export function EventRow({ e, here, hereFigure, hereBeast, hereArtifact, onYear, onTown, onFocus }: EventRowProps) {
+export function EventRow({ e, here, hereFigure, hereBeast, hereArtifact, more, onYear, onTown, onFocus }: EventRowProps) {
   const nav = useContext(Nav);
   return (
     <li
@@ -72,6 +79,11 @@ export function EventRow({ e, here, hereFigure, hereBeast, hereArtifact, onYear,
             treasure
           </button>
         ))}
+        {more && (
+          <button className="link" onClick={() => nav.onEvent(e.id)}>
+            why
+          </button>
+        )}
       </span>
     </li>
   );
@@ -87,6 +99,7 @@ interface YearPanelProps {
 
 /** The key events of the chosen year, and what is going on. */
 export function YearPanel({ api, year, onYear, onTown, onFocus }: YearPanelProps) {
+  const nav = useContext(Nav);
   const events = api.highlights(year);
   const wars = api.warsAt(year);
   const realms = api.realms();
@@ -96,7 +109,13 @@ export function YearPanel({ api, year, onYear, onTown, onFocus }: YearPanelProps
   return (
     <div className="panel">
       <h2>Year {year}</h2>
-      {era && <p className="era-name">{era.name.charAt(0).toUpperCase() + era.name.slice(1)}</p>}
+      {era && (
+        <p className="era-name">
+          <button className="person" onClick={() => nav.onAge(era.id)}>
+            {capFirst(era.name)}
+          </button>
+        </p>
+      )}
       <p className="muted">
         {living.length} realms, {towns.filter((t) => t.tier !== 'ruin').length} settlements
         {wars.length ? `, ${wars.length} ${wars.length === 1 ? 'war' : 'wars'}` : ', at peace'}
@@ -131,7 +150,7 @@ export function YearPanel({ api, year, onYear, onTown, onFocus }: YearPanelProps
           </li>
         ))}
       </ul>
-      <p className="hint">Click a town or a region on the map to read its history. Scroll or use + and − to zoom; drag to pan.</p>
+      <p className="hint">Click a town, a realm's name or a region on the map to read its history, or an age on the timeline. Scroll or use + and − to zoom; drag to pan.</p>
     </div>
   );
 }
@@ -140,7 +159,7 @@ export function Realm({ api, id }: { api: WorldApi; id: number }) {
   const r = api.realms()[id]!;
   const nav = useContext(Nav);
   return (
-    <button className="realm" style={{ borderColor: realmColour(id) }} onClick={() => nav.onRealm(id)}>
+    <button className="realm" style={{ borderColor: realmColour(api, id) }} onClick={() => nav.onRealm(id)}>
       {r.name}
     </button>
   );
@@ -194,7 +213,7 @@ export function RealmPanel({ api, page, onBack, onYear, onTown, onFocus }: Realm
       <button className="back" onClick={onBack}>
         ← Year {page.year}
       </button>
-      <h2 style={{ borderBottom: `3px solid ${realmColour(r.id)}` }}>{r.name}</h2>
+      <h2 style={{ borderBottom: `3px solid ${realmColour(api, r.id)}` }}>{r.name}</h2>
       <p className="muted">
         A realm of {r.people}, {r.government}. Founded {r.founded}
         {r.fell !== null ? `, fell ${r.fell}` : ''}.
@@ -352,6 +371,7 @@ interface TownPanelProps {
 /** A town's page: why it's here, its key moments, who held it. Every line links to an event. */
 export function TownPanel({ api, page, onBack, onYear, onTown, onFocus }: TownPanelProps) {
   const st = page.state;
+  const nav = useContext(Nav);
   return (
     <div className="panel">
       <button className="back" onClick={onBack}>
@@ -363,11 +383,33 @@ export function TownPanel({ api, page, onBack, onYear, onTown, onFocus }: TownPa
         {!st
           ? `Not founded until ${page.founded}.`
           : st.tier === 'ruin'
-            ? `A ruin. Once a ${page.raceName} settlement.`
+            ? `A ruin. Once ${/^[aeiou]/i.test(page.raceName) ? 'an' : 'a'} ${page.raceName} settlement.`
             : `${/^[aeiou]/i.test(page.raceName) ? 'An' : 'A'} ${page.raceName} ${st.tier} of about ${st.population.toLocaleString('en-GB')}, held by the `}
         {st && st.tier !== 'ruin' && page.realm && <Realm api={api} id={page.realm.id} />}
         {st && st.tier !== 'ruin' && '.'}
       </p>
+      {page.ruined && (
+        <div className="ruined">
+          <strong>
+            Fell to ruin in{' '}
+            <button className="year-link" onClick={() => onYear(page.ruined!.year)}>
+              {page.ruined.year}
+            </button>
+          </strong>
+          <p>{page.ruined.event.text}</p>
+          {page.ruined.causes.slice(0, 2).map((c) => (
+            <p key={c.id} className="muted">
+              {c.text}{' '}
+              <button className="link" onClick={() => nav.onEvent(c.id)}>
+                more
+              </button>
+            </p>
+          ))}
+          <p className="muted">
+            It stood for {page.ruined.year - page.founded} years and held about {page.ruined.peak.toLocaleString('en-GB')} people at its height.
+          </p>
+        </div>
+      )}
       {page.census.length > 1 && <Sparkline data={page.census} />}
       {page.temple && (
         <p>
@@ -379,7 +421,7 @@ export function TownPanel({ api, page, onBack, onYear, onTown, onFocus }: TownPa
         </p>
       )}
 
-      <h3>Why it's here</h3>
+      <h3>{page.ruined ? 'Why it was built here' : "Why it's here"}</h3>
       <p>
         <button className="year-link" onClick={() => onYear(page.whyHere.event.year)}>
           {page.whyHere.event.year}
@@ -664,7 +706,7 @@ export function ArtifactPanel({ api, page, year, onBack, onYear, onTown, onFocus
       </button>
       <h2>{a.name.charAt(0).toUpperCase() + a.name.slice(1)}</h2>
       <p className="muted">
-        A {a.kind}, made in {a.made} by <Person api={api} id={a.maker.id} />.
+        {/^[aeiou]/i.test(a.kind) ? 'An' : 'A'} {a.kind}, made in {a.made} by <Person api={api} id={a.maker.id} />.
       </p>
       <p className={a.lost ? 'hook' : ''}>
         Now {a.where}.{a.lost ? ' Nobody has found it yet: a treasure for a party to seek.' : ''}
@@ -675,6 +717,158 @@ export function ArtifactPanel({ api, page, year, onBack, onYear, onTown, onFocus
           <EventRow key={e.id} e={e} hereArtifact={a.id} onYear={onYear} onTown={onTown} onFocus={onFocus} />
         ))}
       </ul>
+    </div>
+  );
+}
+
+interface EraPanelProps {
+  api: WorldApi;
+  page: EraPage;
+  year: number;
+  onBack: () => void;
+  onYear: (y: number) => void;
+  onTown: (id: number) => void;
+  onFocus: (cell: number | null) => void;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`;
+
+/** An age's page: how it began, what happened, who shaped it, which realms rose and fell. */
+export function EraPanel({ api, page, year, onBack, onYear, onTown, onFocus }: EraPanelProps) {
+  const { era, counts } = page;
+  const nav = useContext(Nav);
+  const ages = api.eras();
+  const before = ages[era.id - 1];
+  const after = ages[era.id + 1];
+  const list = (title: string, realms: EraPage['realmsRose']) =>
+    realms.length > 0 && (
+      <>
+        <h3>{title}</h3>
+        <ul className="plain">
+          {realms.map((r) => (
+            <li key={r.id}>
+              <Realm api={api} id={r.id} /> <span className="muted">({r.people})</span>
+            </li>
+          ))}
+        </ul>
+      </>
+    );
+  return (
+    <div className="panel">
+      <button className="back" onClick={onBack}>
+        ← Year {year}
+      </button>
+      <h2 style={{ borderBottom: `3px solid ${MOOD_COLOUR[era.mood]}` }}>{capFirst(era.name)}</h2>
+      <p className="muted">
+        {capFirst(MOOD_LABEL[era.mood])}, from{' '}
+        <button className="year-link" style={{ padding: 0 }} onClick={() => onYear(era.from)}>
+          {era.from}
+        </button>{' '}
+        to{' '}
+        <button className="year-link" style={{ padding: 0 }} onClick={() => onYear(era.to)}>
+          {era.to}
+        </button>
+        .
+      </p>
+      {era.event && (
+        <>
+          <h3>How it began</h3>
+          <p>
+            {era.event.text}{' '}
+            <button className="link" onClick={() => nav.onEvent(era.event!.id)}>
+              more
+            </button>
+          </p>
+        </>
+      )}
+      <h3>In these {era.to - era.from + 1} years</h3>
+      <p>
+        {plural(counts.wars, 'war')} and {plural(counts.battles, 'battle')}, {plural(counts.disasters, 'disaster')}. {plural(counts.founded, 'town was', 'towns were')} founded and{' '}
+        {counts.ruined.toLocaleString('en-GB')} fell to ruin.
+      </p>
+      <h3>Great events</h3>
+      <ul className="events">
+        {page.highlights.map((e) => (
+          <EventRow key={e.id} e={e} onYear={onYear} onTown={onTown} onFocus={onFocus} />
+        ))}
+      </ul>
+      {page.people.length > 0 && (
+        <>
+          <h3>Who shaped it</h3>
+          <ul className="plain things">
+            {page.people.map(({ figure, best }) => (
+              <li key={figure.id}>
+                <Person api={api} id={figure.id} />
+                <br />
+                <span className="known">{best.text}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {list('Realms that rose', page.realmsRose)}
+      {list('Realms that fell', page.realmsFell)}
+      <p className="age-links">
+        {before && (
+          <button className="link" onClick={() => nav.onAge(before.id)}>
+            ← {capFirst(before.name)}
+          </button>
+        )}
+        {after && (
+          <button className="link" onClick={() => nav.onAge(after.id)}>
+            {capFirst(after.name)} →
+          </button>
+        )}
+      </p>
+    </div>
+  );
+}
+
+interface EventPanelProps extends Omit<EraPanelProps, 'page'> {
+  page: EventPage;
+}
+
+/** An event's page: what happened, what led to it and what came of it. */
+export function EventPanel({ api, page, year, onBack, onYear, onTown, onFocus }: EventPanelProps) {
+  const { event: e, causes, effects } = page;
+  const rows = (list: EventView[]) => (
+    <ul className="events">
+      {list.map((x) => (
+        <EventRow key={x.id} e={x} more onYear={onYear} onTown={onTown} onFocus={onFocus} />
+      ))}
+    </ul>
+  );
+  return (
+    <div className="panel">
+      <button className="back" onClick={onBack}>
+        ← Year {year}
+      </button>
+      <h2>{e.type === 'battle' ? 'A battle' : 'What happened'} in {e.year}</h2>
+      <ul className="events">
+        <EventRow e={e} onYear={onYear} onTown={onTown} onFocus={onFocus} />
+      </ul>
+      {e.realms.length > 0 && (
+        <p>
+          {[...new Set(e.realms)].map((r, i) => (
+            <span key={r}>
+              {i > 0 && ', '}
+              <Realm api={api} id={r} />
+            </span>
+          ))}
+        </p>
+      )}
+      {causes.length > 0 && (
+        <>
+          <h3>What led to it</h3>
+          {rows(causes)}
+        </>
+      )}
+      {effects.length > 0 && (
+        <>
+          <h3>What came of it</h3>
+          {rows(effects)}
+        </>
+      )}
     </div>
   );
 }

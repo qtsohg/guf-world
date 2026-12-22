@@ -11,6 +11,9 @@ export interface UrlState {
   figure: number | null;
   beast: number | null;
   artifact: number | null;
+  /** An event's page, and an age's. */
+  event: number | null;
+  age: number | null;
   /** The History page is open. */
   book: boolean;
   style: 'atlas' | 'political' | 'debug';
@@ -41,6 +44,8 @@ export function stateFromHash(hash: string): UrlState {
     figure: num('figure'),
     beast: num('beast'),
     artifact: num('artifact'),
+    event: num('event'),
+    age: num('age'),
     book: p.get('page') === 'history',
     layer: p.get('layer') ?? '',
     style: p.get('style') === 'political' || p.get('style') === 'debug' ? (p.get('style') as 'political' | 'debug') : 'atlas',
@@ -63,6 +68,8 @@ export function hashFromState(s: UrlState): string {
   if (s.figure !== null) p.set('figure', String(s.figure));
   if (s.beast !== null) p.set('beast', String(s.beast));
   if (s.artifact !== null) p.set('artifact', String(s.artifact));
+  if (s.event !== null) p.set('event', String(s.event));
+  if (s.age !== null) p.set('age', String(s.age));
   if (s.book) p.set('page', 'history');
   if (s.style !== 'atlas') p.set('style', s.style);
   if (s.style === 'debug' && s.layer) p.set('layer', s.layer);
