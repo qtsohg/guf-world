@@ -193,3 +193,11 @@ ul.things li.lost .known { color: #8a5a10; font-style: italic; }
 .map-key-bar .names button { border-width: 0 0 0 1px; border-radius: 0; background: none; }
 .map-key-bar .names span { padding-right: 0.5rem; }
 .map-key-bar .names button.on { background: #c9a86a; }
+
+/* A story in prose: every sentence is a quiet link to its event. */
+.tale { margin: 0.8rem 0 1rem; line-height: 1.6; font-size: 1.02rem; }
+.tale p { margin: 0 0 0.7rem; }
+.tale p:first-child::first-letter { float: left; font-size: 3rem; line-height: 0.85; padding: 0.15rem 0.45rem 0 0; color: var(--accent); }
+.tale a { color: inherit; cursor: pointer; text-decoration: none; border-radius: 2px; }
+.tale a:hover, .tale a:focus-visible { background: #f3dfae; outline: none; box-shadow: 0 0 0 2px #f3dfae; }
+.tale .hint { font-size: 0.8rem; color: var(--muted); font-style: italic; }

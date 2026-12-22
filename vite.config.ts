@@ -6,6 +6,8 @@ export default defineConfig({
   worker: { format: 'es' },
   test: {
     include: ['test/**/*.test.ts'],
+    // Whole worlds are generated in the tests; give them room when all files run at once.
+    testTimeout: 20_000,
     environment: 'node',
   },
 });

@@ -678,6 +678,10 @@ M4 is planned as four parts: (1) realms and rulers, (2) disasters, hindsight imp
 
 Naming languages with translations, event prose with variety, full city pages, inns with owners and rumours, ruins as dungeons with hooks, realm/figure/beast/artifact pages. Exports: PNG/SVG map, gazetteer (Markdown, PDF), world file, Obsidian vault. World library and re-roll history.
 
+Split into three parts: **1** stories, **2** inns, rumours, hooks and ruins as dungeons, **3** the world library and exports.
+
+**Built in M5 part 1 (22 Dec 2026):** treasures, beasts, people, realms and ages each open with a tale (`src/gen/lore/tales.ts`). A tale is paragraphs of lines, and each line carries the ids of the events it rests on; clicking a sentence opens its event. Wording varies by event id and seed, never by chance, so a world always tells the same story. Character lines ("feared more than loved") come only from recorded traits. The common events (wars, conquests, razings, famines) have three wordings each. No change to the generator: the tales are written when a page is opened.
+
 ### M6: Polish (M)
 
 Storybook, Illustrated and Relief styles, Legends browser, history playback animation, performance work, a phone-friendly layout.
