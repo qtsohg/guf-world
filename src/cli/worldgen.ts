@@ -4,10 +4,17 @@
  *   npm run worldgen -- generate  --seed 42 [--cells 16000] [--json]
  *   npm run worldgen -- chronicle --seed 42 [--min 0.3] [--all] [--history-seed x]
  *   npm run worldgen -- town      --seed 42 --name Deepford [--year 150]
- *
- * `render` arrives with M2.
+ *   npm run worldgen -- export    --seed 42 [--out folder]
  */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { gzipSync } from 'node:zlib';
+import { gazetteer, toMarkdown } from '../export/gazetteer';
+import { rawData } from '../export/raw';
+import { vault } from '../export/vault';
+import { fileName } from '../export/words';
+import { zip } from '../export/zip';
 import { worldApi, type EventView } from '../gen/api';
 import { stageHashes } from '../gen/hash';
 import { generateWorld } from '../gen/pipeline';
@@ -15,7 +22,8 @@ import { generateWorld } from '../gen/pipeline';
 const USAGE = `usage:
   worldgen generate  --seed <seed> [--cells <n>] [--json]
   worldgen chronicle --seed <seed> [--min <0..1>] [--all] [--history-seed <seed>]
-  worldgen town      --seed <seed> --name <town> [--year <y>]`;
+  worldgen town      --seed <seed> --name <town> [--year <y>]
+  worldgen export    --seed <seed> [--out <folder>]   (world file, gazetteer, Obsidian vault, raw data)`;
 
 function main(argv: string[]): number {
   const [command, ...rest] = argv;
@@ -31,10 +39,11 @@ function main(argv: string[]): number {
       all: { type: 'boolean', default: false },
       name: { type: 'string', default: '' },
       year: { type: 'string' },
+      out: { type: 'string', default: '.' },
     },
   });
 
-  if (!command || !['generate', 'chronicle', 'town'].includes(command)) {
+  if (!command || !['generate', 'chronicle', 'town', 'export'].includes(command)) {
     console.error(USAGE);
     return command ? 1 : 0;
   }
@@ -48,8 +57,23 @@ function main(argv: string[]): number {
   const api = worldApi(world);
 
   if (command === 'generate') return printSummary(world, api, values.json);
+  if (command === 'export') return writeExports(api, values.out);
   if (command === 'chronicle') return printChronicle(api, values.all ? 0 : Number(values.min));
   return printTown(api, values.name, values.year === undefined ? api.years - 1 : Number(values.year));
+}
+
+function writeExports(api: ReturnType<typeof worldApi>, folder: string): number {
+  mkdirSync(folder, { recursive: true });
+  const write = (ending: string, data: string | Uint8Array) => {
+    const path = join(folder, fileName(api, ending));
+    writeFileSync(path, data);
+    console.log(path);
+  };
+  write('.gufworld', gzipSync(api.pack()));
+  write('.md', toMarkdown(api, gazetteer(api)));
+  write('-obsidian.zip', zip(vault(api)));
+  write('.json', rawData(api));
+  return 0;
 }
 
 function printSummary(world: ReturnType<typeof generateWorld>, api: ReturnType<typeof worldApi>, json: boolean): number {

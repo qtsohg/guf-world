@@ -5,5 +5,5 @@
     "lib": ["ES2022"],
     "types": []
   },
-  "include": ["src/gen/**/*.ts", "src/gen-env.d.ts"]
+  "include": ["src/gen/**/*.ts", "src/export/**/*.ts", "src/gen-env.d.ts"]
 }

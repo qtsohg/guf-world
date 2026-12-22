@@ -23,6 +23,8 @@ export interface AtlasOverlay {
   /** The realm whose page is open; its land is picked out. */
   selectedRealm: number | null;
   show: MapShow;
+  /** False draws the map without a single name on it. */
+  names?: boolean;
 }
 
 /** What the map key can switch on and off. */
@@ -468,7 +470,7 @@ export function drawAtlasYear(
       ctx.quadraticCurveTo(x + dx + 1.4, y, x + dx - 0.6, y + 3.6);
     }
     ctx.stroke();
-    if (overlay.zoom >= 1.6) {
+    if (overlay.zoom >= 1.6 && overlay.names !== false) {
       ctx.font = 'italic 10px Georgia, serif';
       ctx.fillStyle = '#5a1f14';
       ctx.textBaseline = 'middle';
@@ -492,6 +494,7 @@ export function drawAtlasYear(
     colour: string,
     opts: { angle?: number; align?: CanvasTextAlign; halo?: number; force?: boolean } = {},
   ): boolean => {
+    if (overlay.names === false) return false;
     ctx.font = font;
     const w = ctx.measureText(text).width;
     const hgt = parseFloat(/(\d+(\.\d+)?)px/.exec(font)![1]!) * 1.1;
@@ -568,6 +571,7 @@ export function drawAtlasYear(
     sums.set(o, s);
   }
   const realmText = (id: number, x: number, y: number, size: number): boolean => {
+    if (overlay.names === false) return false;
     const [kind, core] = splitName(realms[id]!.name);
     const text = spaced(core);
     const big = `${political ? 'bold ' : ''}${size.toFixed(1)}px ${serif}`;

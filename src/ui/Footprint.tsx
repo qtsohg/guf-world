@@ -2,6 +2,14 @@ import type { WorldApi } from '../gen/api';
 import type { Settings } from '../gen/settings';
 import { guessBytes, guessMs, inMB, inTime } from './cost';
 
+/** The world on the page: how big, how long the generator worked, how long until it was here, and where it came from. */
+export interface Made {
+  size: Settings;
+  ms: number;
+  totalMs: number;
+  from: 'new' | 'library' | 'file';
+}
+
 const BIGGER: [cells: number, years: number][] = [
   [16_000, 300],
   [16_000, 1000],
@@ -14,7 +22,7 @@ const BIGGER: [cells: number, years: number][] = [
 const heap = () => (performance as { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
 
 /** What this world costs in time and memory, and what bigger ones would. */
-export function Footprint({ api, last, onClose }: { api: WorldApi; last: { size: Settings; ms: number; totalMs: number }; onClose: () => void }) {
+export function Footprint({ api, last, onClose }: { api: WorldApi; last: Made; onClose: () => void }) {
   const s = api.summary();
   const history = s.timingsMs.history ?? 0;
   const land = Object.values(s.timingsMs).reduce((a, b) => a + b, 0) - history;
@@ -39,7 +47,19 @@ export function Footprint({ api, last, onClose }: { api: WorldApi; last: { size:
         {s.events.toLocaleString('en-GB')} events.
       </p>
       <p>
-        It took <strong>{inTime(last.totalMs)}</strong> to appear: {inTime(land)} for the land, {inTime(history)} for {api.years.toLocaleString('en-GB')} years of history, and the rest to start up and bring it to the page.
+        {last.from === 'new' ? (
+          <>
+            It took <strong>{inTime(last.totalMs)}</strong> to appear: {inTime(land)} for the land, {inTime(history)} for {api.years.toLocaleString('en-GB')} years of history, and the rest to start up and bring it to the page.
+          </>
+        ) : last.from === 'library' ? (
+          <>
+            It opened from your library in <strong>{inTime(last.totalMs)}</strong>. Making it took {inTime(land)} for the land and {inTime(history)} for {api.years.toLocaleString('en-GB')} years of history.
+          </>
+        ) : (
+          <>
+            It came from a world file. Making it took {inTime(land)} for the land and {inTime(history)} for {api.years.toLocaleString('en-GB')} years of history.
+          </>
+        )}
       </p>
       {mem && (
         <p>

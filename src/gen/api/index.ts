@@ -6,12 +6,14 @@ import { TIER_NAMES, tierOf } from '../history/sim';
 import { POP_STEP, type EventType, type HistEvent, type Settlement } from '../history/types';
 import { storyteller, type Tale, type TaleLine } from '../lore/tales';
 import { tavern, type HookKind } from '../lore/tavern';
+import { packWorld } from '../file';
 import { describeEvent } from '../lore/text';
 import { RACES, type RaceId, type SiteFactor } from '../peoples/races';
 import { DEPOSIT_NAMES, type Deposit, type StrategicKind } from '../resources/resources';
 import { Boundary, BOUNDARY_NAMES } from '../tectonics/tectonics';
 import { GOVERNMENT_NAMES, title } from '../history/figures';
 import { buffersIn } from '../util/buffers';
+import type { Settings } from '../settings';
 import type { World } from '../world';
 
 /**
@@ -22,6 +24,8 @@ import type { World } from '../world';
 export interface WorldApi {
   readonly version: string;
   readonly seed: string;
+  /** What it was made with. */
+  readonly settings: Settings;
   readonly years: number;
   readonly cellCount: number;
   readonly size: { widthKm: number; heightKm: number };
@@ -91,6 +95,8 @@ export interface WorldApi {
   beastsAt(year: number): BeastView[];
 
   summary(): WorldSummary;
+  /** The whole world as an ungzipped world file (DESIGN.md §7). */
+  pack(): Uint8Array<ArrayBuffer>;
 }
 
 export interface CellLayers {
@@ -857,6 +863,8 @@ export function worldApi(world: World): WorldApi {
   return {
     version: world.generatorVersion,
     seed: world.settings.seed,
+    settings: world.settings,
+    pack: () => packWorld(world),
     years: h.years,
     cellCount: m.count,
     size: { widthKm: m.widthKm, heightKm: m.heightKm },

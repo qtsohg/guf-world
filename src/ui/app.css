@@ -234,3 +234,50 @@ ul.things li.lost .known { color: #8a5a10; font-style: italic; }
 .footprint td:nth-child(2) { width: 9.5rem; }
 .footprint tr.on td { background: #ead9ae; }
 .footprint .gauge { display: inline-block; height: 0.6rem; background: #8a6d3b; border-radius: 2px; vertical-align: baseline; }
+
+/* Library: this world to take away, and the worlds saved in this browser. */
+.library { width: 46rem; }
+.library h3 { margin: 1rem 0 0.3rem; font-weight: normal; font-size: 1rem; color: var(--accent); }
+.library .error { color: #a3402c; }
+.exports { list-style: none; margin: 0; padding: 0; }
+.exports li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.4rem 1rem; padding: 0.55rem 0; border-top: 1px dotted #b9a679; }
+.exports li > div { flex: 1 1 18rem; }
+.exports p { margin: 0.1rem 0 0; }
+.exports .options { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; margin-top: 0.4rem; }
+.exports select { font: inherit; font-size: 0.85rem; padding: 0.2rem 0.4rem; border: 1px solid #8a6d3b; border-radius: 3px; background: #fbf6e8; color: inherit; }
+.gos { display: flex; gap: 0.4rem; }
+.library .go { font: inherit; font-size: 0.85rem; min-height: 2.1rem; padding: 0.25rem 0.8rem; background: #c9a86a; color: inherit; border: 1px solid #8a6d3b; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.library .go:disabled { opacity: 0.55; cursor: default; }
+.shelf-head { display: flex; justify-content: space-between; align-items: center; margin-top: 1rem; padding-top: 0.4rem; border-top: 1px solid #8a6d3b; }
+.shelf-head h3 { margin: 0; }
+.shelf { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.8rem; }
+.shelf li { display: flex; flex-direction: column; background: #fbf6e8; border: 1px solid #c8b891; border-radius: 4px; overflow: hidden; }
+.shelf li.here { border-color: #8a6d3b; box-shadow: 0 0 0 1px #8a6d3b; }
+.shelf .cover { display: flex; flex-direction: column; flex: 1; gap: 0.05rem; padding: 0 0 0.3rem; border: none; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.shelf .cover:disabled { cursor: default; }
+.shelf .cover:not(:disabled):hover { background: #f3e9d2; }
+.shelf .cover > :not(img, .blank, .now) { padding: 0 0.6rem; overflow-wrap: anywhere; }
+.shelf .cover strong { font-weight: normal; font-size: 1.05rem; margin-top: 0.35rem; }
+.shelf .cover .muted { font-size: 0.8rem; }
+.shelf img, .shelf .blank { display: block; width: 100%; aspect-ratio: 1.58; object-fit: cover; background: #cfdbe2; }
+.shelf .card-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.8rem; padding: 0.2rem 0.6rem 0.5rem; font-size: 0.8rem; }
+.shelf .card-row .link { margin: 0; padding: 0.25rem 0; }
+.notice { margin: 0; padding: 0.5rem 1rem; background: #f6e7c4; border-bottom: 1px solid #b08a35; font-size: 0.9rem; }
+.shelf .cover { position: relative; }
+.shelf .cover .now { position: absolute; top: 0.4rem; left: 0.4rem; padding: 0.05rem 0.5rem; font-size: 0.75rem; background: #7c2f1f; color: #fbf6e8; border-radius: 99px; }
+
+/* Phones: the map above, the page below, and dialogs over everything. */
+@media (max-width: 52rem) {
+  .app { height: 100dvh; grid-template-columns: minmax(0, 1fr); }
+  .bar { gap: 0.4rem 0.6rem; padding: 0.4rem 0.6rem; }
+  .bar h1 { font-size: 1rem; }
+  .seed { gap: 0.4rem; }
+  .seed input { width: 7rem; }
+  .status { margin-left: 0; }
+  .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .side { border-left: none; border-top: 1px solid #c8b891; }
+  .info { display: none; }
+  .book-head { flex-wrap: wrap; gap: 0.5rem; }
+  .book-search { margin-left: 0; flex: 1 1 10rem; width: auto; min-width: 0; }
+  .setup, .footprint { position: fixed; top: 0.5rem; left: 0.5rem; right: 0.5rem; width: auto; max-width: none; max-height: calc(100dvh - 1rem); }
+}
