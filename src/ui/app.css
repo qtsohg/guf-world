@@ -9,7 +9,13 @@
 }
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; }
-.app { display: grid; grid-template-rows: auto 1fr auto auto; height: 100%; }
+.app { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; height: 100%; }
+/* Fixed places, so that a notice coming or going moves nothing else out of its row. */
+.app > .bar { grid-row: 1; }
+.app > .notice { grid-row: 2; }
+.app > .body { grid-row: 3; }
+.app > .timeline { grid-row: 4; }
+.app > .info { grid-row: 5; }
 .bar {
   display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap; position: relative;
   padding: 0.5rem 1rem; background: #2f2618; color: #f3e9d2;

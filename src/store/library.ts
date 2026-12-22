@@ -1,7 +1,7 @@
 import type { Settings } from '../gen/settings';
 import { toEvict, type SavedWorld } from './shelf';
 
-export { worldKey, type SavedWorld } from './shelf';
+export { fileKey, isFileKey, worldKey, type SavedWorld } from './shelf';
 
 /**
  * The world library (DESIGN.md §7): every world made here is kept in the
@@ -68,8 +68,10 @@ export async function readWorld(key: string): Promise<Uint8Array<ArrayBuffer> | 
 
 /** Saves a world, making room by letting go of the ones opened longest ago. False if the browser refused. */
 export async function saveWorld(card: SavedWorld, bytes: Uint8Array): Promise<boolean> {
-  const put = () =>
-    run(['cards', 'worlds'], 'readwrite', (s) => {
+  // One transaction: if the world cannot be written, the ones that made room for it stay.
+  const put = (gone: SavedWorld[]) =>
+    run(['cards', 'worlds', 'pictures'], 'readwrite', (s) => {
+      for (const c of gone) for (const store of ['cards', 'worlds', 'pictures'] as const) s(store).delete(c.key);
       // Saving a world again must not undo "keep".
       const old = s('cards').get(card.key) as IDBRequest<SavedWorld | undefined>;
       old.onsuccess = () => s('cards').put({ ...card, kept: card.kept || !!old.result?.kept }, card.key);
@@ -77,15 +79,13 @@ export async function saveWorld(card: SavedWorld, bytes: Uint8Array): Promise<bo
     });
   try {
     const others = (await savedWorlds()).filter((c) => c.key !== card.key);
-    for (const c of toEvict(others)) await deleteWorld(c.key);
     try {
-      await put();
-    } catch {
-      // Most likely full: give up half of the worlds nobody asked to keep, and try once more.
+      await put(toEvict(others));
+    } catch (e) {
+      // Full: try once more without the older half of the worlds nobody asked to keep.
       const loose = others.filter((c) => !c.kept);
-      if (!loose.length) return false;
-      for (const c of loose.slice(Math.floor(loose.length / 2))) await deleteWorld(c.key);
-      await put();
+      if ((e as DOMException | null)?.name !== 'QuotaExceededError' || !loose.length) return false;
+      await put(loose.slice(Math.floor(loose.length / 2)));
     }
     return true;
   } catch {

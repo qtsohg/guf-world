@@ -8,12 +8,14 @@ import { zip } from '../export/zip';
 import type { MapShow } from '../render/atlasYear';
 import { picture, type PictureOptions } from '../render/picture';
 import { gzip } from '../store/gzip';
-import { deleteWorld, keepWorld, readPicture, savedWorlds, worldKey, type SavedWorld } from '../store/library';
+import { deleteWorld, keepWorld, readPicture, savedWorlds, isFileKey, type SavedWorld } from '../store/library';
 import { inMB } from './cost';
 
 interface Props {
   /** Null while a world is being made. */
   api: WorldApi | null;
+  /** The library's name for it. */
+  here: string;
   year: number;
   political: boolean;
   show: MapShow;
@@ -45,7 +47,7 @@ const toImage = (c: HTMLCanvasElement, type: 'image/png' | 'image/jpeg') =>
   new Promise<Blob>((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('This device cannot make a picture that big. A smaller size may work.'))), type, 0.92));
 
 /** Saved worlds, and this world to take away: as a file, a picture, a book or notes (DESIGN.md §7). */
-export function Library({ api, year, political, show, onOpen, onFile, onClose }: Props) {
+export function Library({ api, here, year, political, show, onOpen, onFile, onClose }: Props) {
   const [worlds, setWorlds] = useState<SavedWorld[] | null>(null);
   const [working, setWorking] = useState('');
   const [error, setError] = useState('');
@@ -98,7 +100,6 @@ export function Library({ api, year, political, show, onOpen, onFile, onClose }:
   });
   const saveRaw = make('raw', (a) => download(new Blob([rawData(a)], { type: 'application/json' }), fileName(a, '.json')));
 
-  const here = api && worldKey(api.settings, api.version);
   const busy = !api || !!working;
   const Go = ({ id, onClick, children }: { id: string; onClick: () => void; children: string }) => (
     <button className="go" disabled={busy} onClick={onClick}>
@@ -200,7 +201,7 @@ export function Library({ api, year, political, show, onOpen, onFile, onClose }:
           <Card
             key={w.key}
             world={w}
-            here={w.key === here}
+            here={!!api && w.key === here}
             onOpen={() => onOpen(w)}
             onKeep={() => void keepWorld(w.key, !w.kept).then(refresh)}
             onDelete={() => void deleteWorld(w.key).then(refresh)}
@@ -235,6 +236,7 @@ function Card({ world: w, here, onOpen, onKeep, onDelete }: { world: SavedWorld;
         <span className="muted">
           {w.settings.historyYears.toLocaleString('en-GB')} years, {Math.round(w.settings.cells / 1000)}k cells
           {w.settings.historySeed && ', new history'}
+          {isFileKey(w.key) && ', from a file'}
         </span>
         <span className="muted">
           {w.realms} realms, {w.settlements} towns

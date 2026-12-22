@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { worldApi, type SettlementState, type WorldApi } from '../gen/api';
-import { CELL_OPTIONS, GENERATOR_VERSION, type Settings } from '../gen/settings';
+import { CELL_OPTIONS, GENERATOR_VERSION, normaliseSettings, type Settings } from '../gen/settings';
 import { picture } from '../render/picture';
-import { readPicture, savePicture, worldKey } from '../store/library';
+import { isFileKey, readPicture, savePicture } from '../store/library';
 import { generator } from '../worker/client';
 import type { Opened } from '../worker/gen.worker';
 import { DEBUG_LAYERS, type DebugLayer } from '../render/debug';
@@ -48,13 +48,17 @@ interface Target {
   settings: Settings;
   /** Null for "whatever this page makes now"; a saved world or a link names its own. */
   version: string | null;
+  /** Its name in the library, if it must be that very one. */
+  key?: string | undefined;
   /** A world file that is already read. */
   opened?: Opened;
 }
 
 export function App() {
   const initial = useMemo(() => stateFromHash(location.hash), []);
-  const [target, setTarget] = useState<Target>({ settings: initial.settings, version: initial.version });
+  const [target, setTarget] = useState<Target>({ settings: initial.settings, version: initial.version, key: initial.file ?? undefined });
+  /** The library's name for the world on the page. */
+  const [shownKey, setShownKey] = useState('');
   const { settings } = target;
   /** New settings mean a new world, made by this version. */
   const setSettings = useCallback((next: (s: Settings) => Settings) => setTarget((t) => ({ settings: next(t.settings), version: null })), []);
@@ -151,18 +155,21 @@ export function App() {
     setBusy(true);
     setNotice('');
     const t0 = performance.now();
-    (target.opened ? Promise.resolve(target.opened) : generator().open(target.settings, target.version ?? undefined))
-      .then(({ world, saved }) => {
+    (target.opened ? Promise.resolve(target.opened) : generator().open(target.settings, target.version ?? undefined, target.key))
+      .then(({ world, saved, key }) => {
         if (id !== request.current) return;
         const a = worldApi(world);
         setApi(a);
+        setShownKey(key);
         setMade({
           size: a.settings,
           ms: Object.values(world.timings).reduce((x, y) => x + y, 0),
           totalMs: performance.now() - t0,
           from: target.opened ? 'file' : saved ? 'library' : 'new',
         });
-        if (target.version && a.version !== target.version)
+        if (target.key && isFileKey(target.key) && key !== target.key)
+          setNotice('This link is to a world that came from a file, and it is not in this browser. This is the world its settings make. Ask for the world file to see the other.');
+        else if (target.version && a.version !== target.version)
           setNotice(`This link was made with version ${target.version} of Guf-world and this is version ${a.version}, so the history may have turned out differently. A world file always opens as it was.`);
         setYear((y) => (y < 0 || y >= a.years ? a.years - 1 : y));
         setTownRaw((t) => (t !== null && t < a.summary().settlements ? t : null));
@@ -181,39 +188,38 @@ export function App() {
 
   // Once the map is up, draw the small picture for the world's card in the library.
   useEffect(() => {
-    if (!api) return;
+    if (!api || !shownKey) return;
     const timer = setTimeout(async () => {
-      const key = worldKey(api.settings, api.version);
-      if (await readPicture(key)) return;
+      if (await readPicture(shownKey)) return;
       const c = picture(api, { year: api.years - 1, political: false, width: 480, cssWidth: 1000, names: false, show: CARD_SHOW });
-      void savePicture(key, c.toDataURL('image/jpeg', 0.8));
+      void savePicture(shownKey, c.toDataURL('image/jpeg', 0.8));
     }, 800);
     return () => clearTimeout(timer);
-  }, [api]);
+  }, [api, shownKey]);
 
   const openSaved = useCallback(
-    (s: Settings, version: string, opened?: Opened) => {
+    (saved: Settings, version: string, key: string, opened?: Opened) => {
+      // A world saved by an older version may lack settings that came later.
+      const s = normaliseSettings(saved);
       setSeedDraft(s.seed);
       closeAll();
       setYear(-1);
-      setTarget({ settings: s, version, ...(opened ? { opened } : {}) });
+      setTarget({ settings: s, version, key, ...(opened ? { opened } : {}) });
     },
     [closeAll],
   );
   const openFile = useCallback(
     async (file: File) => {
-      const id = ++request.current;
-      setBusy(true);
+      // The world being made, if any, goes on: a file that cannot be read must not cost it.
+      const id = request.current;
       setNotice('');
       const got = await generator()
         .openFile(file)
         .catch(() => ({ error: 'This file could not be read.' }));
       // Something else was asked for in the meantime.
       if (id !== request.current) return;
-      if ('error' in got) {
-        setBusy(false);
-        setNotice(got.error);
-      } else openSaved(got.world.settings, got.world.generatorVersion, got);
+      if ('error' in got) setNotice(got.error);
+      else openSaved(got.world.settings, got.world.generatorVersion, got.key, got);
     },
     [openSaved],
   );
@@ -222,18 +228,19 @@ export function App() {
   useEffect(() => {
     if (!api) return;
     const version = busy ? (target.version ?? GENERATOR_VERSION) : api.version;
-    const hash = hashFromState({ settings, version, year, town, region, realm, figure, beast, artifact, event, age, book, style, layer: debugLayer });
+    const key = busy ? (target.key ?? '') : shownKey;
+    const hash = hashFromState({ settings, version, file: isFileKey(key) ? key : null, year, town, region, realm, figure, beast, artifact, event, age, book, style, layer: debugLayer });
     if (location.hash !== hash) history.replaceState(null, '', hash);
-  }, [api, busy, target, settings, year, town, region, realm, figure, beast, artifact, event, age, book, style, debugLayer]);
+  }, [api, shownKey, busy, target, settings, year, town, region, realm, figure, beast, artifact, event, age, book, style, debugLayer]);
 
   // Follow share links and hand-edited hashes.
   useEffect(() => {
     const onHash = () => {
       const next = stateFromHash(location.hash);
       setTarget((t) =>
-        JSON.stringify(t.settings) === JSON.stringify(next.settings) && (next.version ?? GENERATOR_VERSION) === (t.version ?? GENERATOR_VERSION)
+        JSON.stringify(t.settings) === JSON.stringify(next.settings) && (next.version ?? GENERATOR_VERSION) === (t.version ?? GENERATOR_VERSION) && next.file === (t.key && isFileKey(t.key) ? t.key : null)
           ? t
-          : { settings: next.settings, version: next.version },
+          : { settings: next.settings, version: next.version, key: next.file ?? undefined },
       );
       setSeedDraft(next.settings.seed);
       setYear(next.year ?? -1);
@@ -385,12 +392,13 @@ export function App() {
         {library && (
           <Library
             api={busy ? null : api}
+            here={shownKey}
             year={shownYear}
             political={style === 'political'}
             show={show}
             onOpen={(w) => {
               setLibrary(false);
-              openSaved(w.settings, w.version);
+              openSaved(w.settings, w.version, w.key);
             }}
             onFile={(f) => {
               setLibrary(false);

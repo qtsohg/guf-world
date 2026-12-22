@@ -244,7 +244,7 @@ export function toHtml(api: WorldApi, blocks: Block[], mapUrl?: string): string 
         typeof x === 'string' ? esc(x)
         : 'b' in x ? `<b>${esc(x.b)}</b>`
         : 'i' in x ? `<i>${esc(x.i)}</i>`
-        : `<span class="cite">(${x.cite.map((id) => `<a href="#e${id}">${api.event(id).year}</a>`).join(', ')})</span>`,
+        : `<span class="cite">(${x.cite.map((id) => `<a href="#e${Number(id)}">${Number(api.event(id).year)}</a>`).join(', ')})</span>`,
       )
       .join('')
       .trim();
@@ -265,7 +265,7 @@ export function toHtml(api: WorldApi, blocks: Block[], mapUrl?: string): string 
         case 'map':
           return `${mapUrl ? `<img src="${esc(mapUrl)}" alt="The map">` : ''}<nav><ol>${chapters.map((c) => `<li><a href="#${c.id}">${esc(c.text)}</a></li>`).join('')}</ol></nav>`;
         case 'events':
-          return `<ul class="events">${b.events.map((e) => `<li id="e${e.id}"><b>${e.year}</b> ${esc(e.text)}</li>`).join('')}</ul>`;
+          return `<ul class="events">${b.events.map((e) => `<li id="e${Number(e.id)}"><b>${Number(e.year)}</b> ${esc(e.text)}</li>`).join('')}</ul>`;
       }
     })
     .join('\n');

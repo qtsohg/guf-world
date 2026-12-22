@@ -76,6 +76,8 @@ export function unpackWorld(bytes: Uint8Array): World {
     throw broken();
   }
   if (!world?.generatorVersion || !world.settings || !(world.mesh?.x instanceof Float32Array) || !Array.isArray(world.history?.events) || !world.regions || !world.peoples) throw broken();
+  // Events are found by their place in the list, and their years are printed as they are.
+  if (!world.history.events.every((e, i) => e?.id === i && Number.isInteger(e.year))) throw broken();
   world.settings = normaliseSettings(world.settings);
   return world;
 }

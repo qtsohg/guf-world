@@ -10,7 +10,7 @@ import { packWorld, unpackWorld, WorldFileError } from '../src/gen/file';
 import { stageHashes } from '../src/gen/hash';
 import { generateWorld } from '../src/gen/pipeline';
 import { DEFAULT_SETTINGS, GENERATOR_VERSION } from '../src/gen/settings';
-import { SHELF, toEvict, worldKey, type SavedWorld } from '../src/store/shelf';
+import { fileKey, isFileKey, SHELF, toEvict, worldKey, type SavedWorld } from '../src/store/shelf';
 import { hashFromState, stateFromHash } from '../src/ui/url';
 
 const world = generateWorld({ seed: 'ex <b>&"1"</b>', cells: 5000, historyYears: 400 });
@@ -39,6 +39,14 @@ describe('world files', () => {
   });
 });
 
+it('refuses a file whose events carry anything but numbers for years', () => {
+  const evil = { ...world, history: { ...world.history, events: world.history.events.map((e) => ({ ...e, year: '<img src=x onerror=alert(1)>' as never })) } };
+  expect(() => unpackWorld(packWorld(evil))).toThrow('damaged or incomplete');
+  // And should one get this far some other way, the book writes numbers only.
+  const page = toHtml({ ...api, event: (id) => ({ ...api.event(id), year: '<img>' as never }) }, [{ t: 'p', text: [{ cite: [0] }] }, { t: 'events', events: [{ ...api.event(0), year: '<img>' as never }] }]);
+  expect(page).not.toContain('<img>');
+});
+
 describe('the library', () => {
   it('names a world by its settings and generator, whatever the order they are in', () => {
     const s = DEFAULT_SETTINGS;
@@ -46,6 +54,21 @@ describe('the library', () => {
     expect(worldKey(turned, '1')).toBe(worldKey(s, '1'));
     expect(worldKey(s, '2')).not.toBe(worldKey(s, '1'));
     expect(worldKey({ ...s, might: { ...s.might, orc: 2 } }, '1')).not.toBe(worldKey(s, '1'));
+  });
+
+  it('gives a saved world the same name after a setting or a people is added', () => {
+    const s = DEFAULT_SETTINGS;
+    const { fading: _fading, ...older } = s;
+    expect(worldKey({ ...older, races: { human: 1 } } as never, '1')).toBe(worldKey(s, '1'));
+    expect(worldKey(s, '1')).toBe('1 {}');
+  });
+
+  it('names a world from a file by its contents, never by its settings', () => {
+    const a = packWorld(world);
+    const b = packWorld({ ...world, timings: {} });
+    expect(isFileKey(fileKey(a))).toBe(true);
+    expect(fileKey(a)).not.toBe(fileKey(b));
+    expect(isFileKey(worldKey(world.settings, '1'))).toBe(false);
   });
 
   it('makes room by letting go of the worlds opened longest ago, never the kept ones', () => {
