@@ -977,8 +977,8 @@ export function worldApi(world: World): WorldApi {
         people: (() => {
           const best = new Map<number, HistEvent>();
           for (const e of touching) {
-            // Deaths, and founding members of far-off alliances, are not deeds done here.
-            if (e.type === 'figure.died' || e.place?.settlement !== id) continue;
+            // Dying is not a deed.
+            if (e.type === 'figure.died' || e.type === 'ruler.died' || e.place?.settlement !== id) continue;
             for (const a of e.actors) if (a.ref.kind === 'figure' && (best.get(a.ref.id)?.importance ?? -1) < e.importance) best.set(a.ref.id, e);
           }
           return [...best]

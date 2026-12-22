@@ -74,7 +74,44 @@ describe.each(['tv-1', 'tv-2'])('taverns of world %s', (seed) => {
         if (k.kind === 'war') expect(api.warsAt(p.year).some((w) => w.event === k.because.event.id && [w.attacker, w.defender].includes(p.realm!.id)), k.title).toBe(true);
         if (k.kind === 'treasure') expect(h.artifacts.some((a) => k.because.event.id === a.holders.filter((x) => x.year <= p.year).at(-1)?.event), k.title).toBe(true);
       }
-    for (const p of pages) for (const t of p.dungeon?.treasures ?? []) expect(api.artifact(t.artifact, p.year).where).toBe(`lost in the ruins of ${p.name}`);
+  });
+
+  it('lists every treasure that lies in a ruin, and no other', () => {
+    for (const p of pages.filter((x) => x.dungeon)) {
+      const cell = h.settlements[p.id]!.cell;
+      const there = h.artifacts.filter((a) => {
+        const x = a.holders.filter((y) => y.year <= p.year).at(-1);
+        if (!x || x.kind === 'realm') return false;
+        return (x.kind === 'ruin' ? h.settlements[x.id]!.cell : x.kind === 'field' ? x.id : h.beasts[x.id]!.lair) === cell;
+      });
+      expect(p.dungeon!.treasures.map((t) => t.artifact), p.name).toEqual(there.map((a) => a.id));
+    }
+  });
+
+  it('dates a ruin\'s temple from its first stone, and names all the seats', () => {
+    for (const p of pages.filter((x) => x.dungeon)) {
+      const s = h.settlements[p.id]!;
+      const temple = p.dungeon!.places.find((x) => x.name.startsWith('The temple'));
+      if (temple) expect(temple.line.text).toContain(`Raised in ${s.temple[0]!.year} `);
+      for (const r of h.realms) if (r.capitals.some((c) => c.settlement === p.id)) expect(p.dungeon!.story.some((l) => l.text.includes(r.name)), p.name).toBe(true);
+    }
+  });
+
+  it('keeps a keeper the same person for as long as they keep the inn', () => {
+    for (const s of api.settlementsAt(399).slice(0, 40)) {
+      const seen = new Map<string, string>();
+      for (let y = s.id % 7; y < 400; y += 7)
+        for (const i of api.settlementPage(s.id, y).inns) {
+          const who = `${i.keeper.name}, who ${i.keeper.habit}`;
+          const key = `${i.id}/${i.keeper.since}`;
+          expect(seen.get(key) ?? who, `${s.name} ${y}`).toBe(who);
+          seen.set(key, who);
+        }
+    }
+  });
+
+  it('remembers people for deeds, not for dying', () => {
+    for (const p of pages) for (const x of p.people) expect(x.event.type).not.toMatch(/died/);
   });
 
   it('tells the same world the same way', () => {

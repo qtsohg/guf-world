@@ -234,13 +234,13 @@ export function tavern(world: World, wars: WarSpan[]) {
   const ruinedBy = (s: Settlement, year: number) => s.ruined !== null && s.ruined <= year;
   const endOf = (s: Settlement) => (atTown.get(s.id) ?? []).filter((e) => (e.type === 'settlement.razed' || e.type === 'settlement.destroyed') && e.place?.settlement === s.id).at(-1);
   const peakOf = (s: Settlement) => Math.max(0, ...s.population);
-  const seatSpan = (s: Settlement) => {
-    for (const r of h.realms) {
-      const i = r.capitals.findIndex((c) => c.settlement === s.id);
-      if (i >= 0) return { realm: r, from: r.capitals[i]!.year, event: r.capitals[i]!.event >= 0 ? r.capitals[i]!.event : r.foundingEvent, to: r.capitals[i + 1]?.year ?? r.fell };
-    }
-    return null;
-  };
+  /** Every time a town was the seat of a realm, in order. */
+  const seatsOf = (s: Settlement) =>
+    h.realms
+      .flatMap((realm) =>
+        realm.capitals.flatMap((c, i) => (c.settlement === s.id ? [{ realm, from: c.year, event: c.event >= 0 ? c.event : realm.foundingEvent, to: realm.capitals[i + 1]?.year ?? realm.fell }] : [])),
+      )
+      .sort((a, b) => a.from - b.from || a.event - b.event);
 
   // ---- Loose ends in the world ----
 
@@ -308,7 +308,7 @@ export function tavern(world: World, wars: WarSpan[]) {
         kind: 'ruin',
         key: `ruin${s.id}`,
         cell: s.cell,
-        weight: (0.35 + 0.15 * tierOf(peak)) * (0.6 + 0.4 * recent(s.ruined!, 120)) + (seatSpan(s) ? 0.3 : 0),
+        weight: (0.35 + 0.15 * tierOf(peak)) * (0.6 + 0.4 * recent(s.ruined!, 120)) + (seatsOf(s).length ? 0.3 : 0),
         title: `The ruins of ${s.name}`,
         because: line(`${describeEvent(end)} ${peak > 0 ? `Some ${(Math.round(peak / 100) * 100 || peak).toLocaleString('en-GB')} people lived there once.` : ''}`.trim(), end.id, s.foundingEvent),
         goals: [`Go in, see what is left, and come out again. The last part is the hard one.`, `Map it for someone who had family there.`, `Find out who, or what, lives there now.`],
@@ -521,6 +521,48 @@ export function tavern(world: World, wars: WarSpan[]) {
     }
   }
 
+  interface Keeper {
+    name: string;
+    sex: 'f' | 'm';
+    since: number;
+    until: number;
+    habit: string;
+  }
+  const rosters = new Map<number, Keeper[][]>();
+  /**
+   * Everyone who ever kept each inn of a town. Drawn for all of history at once,
+   * so a keeper is the same person in every year they are looked at. Nobody
+   * shares a name or a habit with a keeper of an older inn in their own time.
+   */
+  function keepersOf(s: Settlement): Keeper[][] {
+    const hit = rosters.get(s.id);
+    if (hit) return hit;
+    const race = raceOf(s);
+    const end = s.ruined ?? h.years;
+    // Long-lived peoples keep the bar for longer.
+    const long = Math.min(3, Math.max(1, RACES[race].lifespan[0] / 60));
+    const out: Keeper[][] = [];
+    for (const [slot, opening] of openings(s).entries()) {
+      const mine: Keeper[] = [];
+      for (let since = opening.year, n = 0; since <= end; n++) {
+        const r = root.fork('keeper', s.id, slot, n);
+        const until = since + Math.round(r.int(16, 34) * long);
+        const rivals = out.flat().filter((k) => k.since < until && k.until > since);
+        const sex = r.chance(0.5) ? 'f' : 'm';
+        const free = (draw: () => string, key: 'name' | 'habit') => {
+          let x = draw();
+          for (let i = 0; i < 12 && rivals.some((k) => k[key] === x); i++) x = draw();
+          return x;
+        };
+        mine.push({ name: free(() => personName(race, cultures[s.culture]!.language, sex, r), 'name'), sex, since, until, habit: free(() => r.pick(HABITS), 'habit') });
+        since = until;
+      }
+      out.push(mine);
+    }
+    rosters.set(s.id, out);
+    return out;
+  }
+
   function inns(id: number, year: number): Inn[] {
     const s = h.settlements[id]!;
     if (s.founded > year || ruinedBy(s, year)) return [];
@@ -544,26 +586,15 @@ export function tavern(world: World, wars: WarSpan[]) {
       const r = root.fork('inn', id, slot);
       const { name, namedFor } = nameInn(s, opening, r, used, usedEvents);
       const quality = Math.max(1, Math.min(4, tier + 1 + (r.chance(0.35) ? 1 : 0) - (r.chance(0.3) ? 1 : 0))) as Inn['quality'];
-      // Keepers follow one another; long-lived peoples keep the bar for longer.
-      const long = Math.max(1, RACES[race].lifespan[0] / 60);
-      let since = opening.year;
-      let n = 0;
-      for (;;) {
-        const next = since + Math.round(root.fork('tenure', id, slot, n).int(16, 34) * Math.min(3, long));
-        if (next > year) break;
-        since = next;
-        n++;
-      }
-      const k = root.fork('keeper', id, slot, n);
-      const sex = k.chance(0.5) ? 'f' : 'm';
-      const past = (atTown.get(id) ?? []).filter((e) => e.year >= since && e.year <= year && hardship(e)).sort((a, b) => b.importance - a.importance || a.id - b.id)[0];
+      const keeper = keepersOf(s)[slot]!.filter((x) => x.since <= year).at(-1)!;
+      const past = (atTown.get(id) ?? []).filter((e) => e.year >= keeper.since && e.year <= year && hardship(e)).sort((a, b) => b.importance - a.importance || a.id - b.id)[0];
       return {
         id: `${id}.${slot}`,
         name,
         opened: opening.year,
         namedFor,
-        keeper: { name: fresh(() => personName(race, cultures[s.culture]!.language, sex, k)), sex, since, habit: fresh(() => k.pick(HABITS)) },
-        memory: past ? line(`${k.pick(['Kept the doors open through', 'Still talks about', 'Does not like to talk about'])} ${hardship(past)}, in ${past.year}.`, past.id) : null,
+        keeper: { name: keeper.name, sex: keeper.sex, since: keeper.since, habit: keeper.habit },
+        memory: past ? line(`${root.fork('memory', id, slot, keeper.since).pick(['Kept the doors open through', 'Still talks about', 'Does not like to talk about'])} ${hardship(past)}, in ${past.year}.`, past.id) : null,
         quality,
         qualityName: QUALITY[quality],
         price: PRICE[quality],
@@ -609,11 +640,15 @@ export function tavern(world: World, wars: WarSpan[]) {
     const r = root.fork('ruin', id);
     const list = (atTown.get(id) ?? []).filter((e) => e.year <= s.ruined!);
     const peak = Math.max(peakOf(s), Number(end.facts.pop ?? 0));
-    const seat = seatSpan(s);
+    const seats = seatsOf(s);
+    const seat = seats.at(-1);
     const founding = ev(s.foundingEvent);
 
     const story = [line(describeEvent(founding), founding.id)];
-    if (seat) story.push(line(`It was the seat of the ${seat.realm.name}${seat.to !== null && seat.to < s.ruined! ? ` until ${seat.to}` : ''}.`, seat.event));
+    for (const [i, x] of seats.entries()) {
+      const until = x.to !== null && x.to < s.ruined! ? ` until ${x.to}` : '';
+      story.push(line(i === 0 ? `It was the seat of the ${x.realm.name}${until}.` : `From ${x.from} it was the seat of the ${x.realm.name}${until}.`, x.event));
+    }
     story.push(line(describeEvent(end), end.id));
 
     const places: Dungeon['places'] = [];
@@ -627,11 +662,17 @@ export function tavern(world: World, wars: WarSpan[]) {
         end.id,
       );
     }
-    if (seat) add('The throne hall', `The rulers of the ${seat.realm.name} sat here ${seat.from === 0 ? 'from the very first year' : `from ${seat.from}`}.`, seat.event);
-    const temple = s.temple.filter((t) => t.year <= s.ruined!).at(-1);
-    if (temple) {
-      const f = h.faiths[temple.faith]!;
-      add(`The temple of ${f.deity}`, `Raised in ${temple.year} to the god of ${f.domain}. The altar may still expect something.`, temple.event);
+    if (seat) {
+      const names = [...new Set(seats.map((x) => `the ${x.realm.name}`))];
+      add('The throne hall', `The rulers of ${names.length > 3 ? `${listed(names.slice(0, 2))}, and of ${names.length - 2} realms after them,` : listed(names)} sat here${names.length > 1 ? ' in turn,' : ''}${seats[0]!.from === 0 ? ' from the very first year' : ` from ${seats[0]!.from} on`}.`, ...seats.map((x) => x.event));
+    }
+    const raised = s.temple[0];
+    if (raised) {
+      const f = h.faiths[raised.faith]!;
+      const last = s.temple.at(-1)!;
+      const now = h.faiths[last.faith]!;
+      const turned = last.event !== raised.event && now.id !== f.id;
+      add(`The temple of ${now.deity}`, `Raised in ${raised.year} to ${f.deity}, god of ${f.domain}.${turned ? ` It has belonged to ${now.name} since ${last.year}.` : ''} The altar may still expect something.`, raised.event, ...(turned ? [last.event] : []));
     }
     for (const e of list.filter((x) => x.type === 'artifact.made').slice(0, 2)) add(`The workshop of ${e.facts.maker}`, `Where ${e.facts.artifact} was made in ${e.year}.`, e.id);
     const dead = list.filter((e) => (e.type === 'famine' || e.type === 'beast.raid' || e.type === 'plague') && Number(e.facts.deaths) >= 50).sort((a, b) => Number(b.facts.deaths) - Number(a.facts.deaths) || a.id - b.id)[0];
@@ -662,15 +703,24 @@ export function tavern(world: World, wars: WarSpan[]) {
 
     const treasures: Dungeon['treasures'] = [];
     const taken: TaleLine[] = [];
+    const beast = h.beasts.find((b) => b.lair === s.cell && b.arrived >= s.ruined! && b.arrived <= year && (b.died === null || b.died > year));
     for (const a of h.artifacts) {
       a.holders.forEach((x, i) => {
-        if (x.kind !== 'ruin' || x.id !== id || x.year > year) return;
+        // Under the stones, on the battlefield outside, or in the hoard of whatever lairs here.
+        const here = x.kind === 'ruin' ? x.id === id : x.kind === 'field' ? x.id === s.cell : x.kind !== 'realm' && h.beasts[x.id]!.lair === s.cell;
+        if (!here || x.year > year) return;
         const next = a.holders[i + 1];
-        if (next && next.year <= year) taken.push(line(describeEvent(ev(next.event)), next.event));
-        else treasures.push({ artifact: a.id, line: line(`${cap(a.name)}, ${an(KIND[a.kind])}, has been here since ${x.year}.`, x.event, a.event) });
+        if (next && next.year <= year) {
+          const e = ev(next.event);
+          if (next.kind === 'realm' && next.year >= s.ruined!) taken.push(line(describeEvent(e), e.id));
+          return;
+        }
+        const what = `${cap(a.name)}, ${an(KIND[a.kind])},`;
+        const text =
+          x.kind === 'field' ? `${what} was lost on the battlefield here in ${x.year} and never found.` : x.kind === 'ruin' ? `${what} has been here since ${x.year}.` : `${what} has been in the hoard of ${h.beasts[x.id]!.name} since ${x.year}.`;
+        treasures.push({ artifact: a.id, line: line(text, x.event, a.event) });
       });
     }
-    const beast = h.beasts.find((b) => b.lair === s.cell && b.arrived >= s.ruined! && b.arrived <= year && (b.died === null || b.died > year));
     const age = year - s.ruined!;
     const how = end.type === 'settlement.razed' ? 'razed' : String(end.facts.how);
     const tenants = r.pick(age > 80 && r.chance(0.6) ? TENANTS.old! : (TENANTS[how] ?? TENANTS.old!));
