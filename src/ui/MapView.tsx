@@ -129,7 +129,7 @@ export function MapView(props: Props) {
   const rested = useRef(0);
   const [hoverRegion, setHoverRegion] = useState<number | null>(null);
   /** Where the pointer rests, so its label can follow the year and the view. */
-  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const pointer = useRef<{ x: number; y: number; touch: boolean } | null>(null);
   const [tip, setTip] = useState<{ x: number; y: number; title: string; text: string } | null>(null);
 
   useEffect(() => {
@@ -144,7 +144,7 @@ export function MapView(props: Props) {
   // A new world: show all of it. A new window size: stay where we are.
   useEffect(() => {
     if (size.w === 0 || size.h === 0) return;
-    cancelAnimationFrame(motion.current);
+    stop();
     const was = placed.current;
     fit.current = fitView(api, size.w, size.h, Math.min(14, size.w * 0.02));
     view.current = was?.api === api ? resizeView(api, { ...was, view: view.current! }, fit.current, size.w, size.h) : fit.current;
@@ -183,7 +183,9 @@ export function MapView(props: Props) {
     const put = (img: HTMLCanvasElement, from: View, its: number) => {
       const k = v.scale / from.scale;
       const f = (dpr / its) * k;
-      ctx.setTransform(f, 0, 0, f, dpr * (v.offsetX - from.offsetX * k), dpr * (v.offsetY - from.offsetY * k));
+      const [x, y] = [dpr * (v.offsetX - from.offsetX * k), dpr * (v.offsetY - from.offsetY * k)];
+      if (f === 1) ctx.setTransform(1, 0, 0, 1, Math.round(x), Math.round(y));
+      else ctx.setTransform(f, 0, 0, f, x, y);
       ctx.drawImage(img, 0, 0);
     };
     const b = backdrop.current;
@@ -206,7 +208,8 @@ export function MapView(props: Props) {
     rested.current = rest;
     if (!s || stale || (pause && !same(s.live, v))) {
       // A finger moves the map further before it looks again than a mouse does.
-      const pad = Math.round(Math.max(size.w, size.h) * (matchMedia('(pointer: coarse)').matches ? 0.2 : 0.08));
+      // Whole device pixels, or the map at rest would be smeared over the ones between.
+      const pad = Math.round(Math.max(size.w, size.h) * (matchMedia('(pointer: coarse)').matches ? 0.2 : 0.08) * dpr) / dpr;
       const [w, h] = [(size.w + 2 * pad) * dpr, (size.h + 2 * pad) * dpr];
       const fits = s && s.base.width === Math.round(w) && s.base.height === Math.round(h);
       const padded = { scale: v.scale, offsetX: v.offsetX + pad, offsetY: v.offsetY + pad };
@@ -254,7 +257,7 @@ export function MapView(props: Props) {
     }
     paint();
     // What lies under a resting pointer changes with the year and the view.
-    if (pointer.current) showTip(pointer.current.x, pointer.current.y);
+    if (pointer.current) showTip(pointer.current.x, pointer.current.y, under(pointer.current.x, pointer.current.y, pointer.current.touch));
   }, [api, size, year, style, debugLayer, selected, selectedRegion, selectedRealm, show, focusCell, hoverRegion, rest, drawBase, paint]);
 
   /** Moves the map now, and draws it afresh once it has rested. */
@@ -313,8 +316,9 @@ export function MapView(props: Props) {
       e.preventDefault();
       const rect = c.getBoundingClientRect();
       stop();
-      // A pinch on a trackpad arrives as a wheel with Ctrl, in much smaller steps.
-      moveBy({ dx: 0, dy: 0, factor: Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), x: e.clientX - rect.left, y: e.clientY - rect.top });
+      // A pinch on a trackpad arrives as a wheel with Ctrl, in much smaller steps;
+      // so does a real wheel with Ctrl held, in big ones.
+      moveBy({ dx: 0, dy: 0, factor: Math.exp(e.ctrlKey ? -0.01 * Math.max(-25, Math.min(25, e.deltaY)) : -e.deltaY * 0.0015), x: e.clientX - rect.left, y: e.clientY - rect.top });
     };
     c.addEventListener('wheel', onWheel, { passive: false });
     return () => c.removeEventListener('wheel', onWheel);
@@ -357,7 +361,7 @@ export function MapView(props: Props) {
     const hx = at.offsetX + ((px - v.offsetX) * at.scale) / v.scale;
     const hy = at.offsetY + ((py - v.offsetY) * at.scale) / v.scale;
     for (const h of drawn.current.hits) if (hx >= h.x0 && hx <= h.x1 && hy >= h.y0 && hy <= h.y1) hit = h;
-    let s = hit?.kind === 'realm' ? null : pick(px, py, 5 * reach);
+    let s = hit?.kind === 'realm' ? null : pick(px, py, 5);
     // A lich lairs in a ruin: the lair is what is drawn there.
     if (s?.tier === 'ruin' && hit?.kind === 'beast') s = null;
     if (s) hit = null;
@@ -393,8 +397,14 @@ export function MapView(props: Props) {
   // The gestures live as long as the map; what they do follows the latest render.
   acts.current = {
     start: () => {
+      const caught = motion.current !== 0;
       stop();
-      setTip(null);
+      // The label of a held finger goes with the next touch.
+      if (pointer.current?.touch) {
+        pointer.current = null;
+        setTip(null);
+      }
+      return caught;
     },
     move: moveBy,
     glide: (vx, vy) => {
@@ -410,7 +420,11 @@ export function MapView(props: Props) {
     },
     tap: open,
     step: (x, y, way) => zoomStep(x, y, shift.current ? 0.5 : way > 0 ? 2 : 0.5),
-    hold: (x, y) => view.current && scene.current && showTip(x, y, under(x, y, true)),
+    hold: (x, y) => {
+      if (!view.current || !scene.current) return;
+      pointer.current = { x, y, touch: true };
+      showTip(x, y, under(x, y, true));
+    },
   };
 
   return (
@@ -437,7 +451,7 @@ export function MapView(props: Props) {
           const u = under(px, py);
           const { cell, s, hit, region } = u;
           e.currentTarget.style.cursor = s || hit || region !== null ? 'pointer' : 'grab';
-          pointer.current = { x: px, y: py };
+          pointer.current = { x: px, y: py, touch: false };
           showTip(px, py, u);
           if (style === 'atlas' && region !== hoverRegion) setHoverRegion(region);
           onHover(cell, s, region);

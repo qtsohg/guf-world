@@ -5,8 +5,8 @@
  * something is. Knows nothing of maps or the DOM: points in, gestures out.
  */
 export interface GestureEvents {
-  /** The first finger is down: stop whatever is still moving. */
-  start(): void;
+  /** The first finger is down: stop whatever is still moving, and say if anything was. */
+  start(): boolean;
   /** Shift by dx, dy, then scale by `factor` around x, y. */
   move(m: { dx: number; dy: number; factor: number; x: number; y: number }): void;
   /** Let go while moving, in pixels per millisecond. */
@@ -21,6 +21,8 @@ export interface GestureEvents {
 const SLOP = { touch: 8, mouse: 3 };
 /** Longest pause between the two taps of a double tap. A single tap waits this long to be sure. */
 export const DOUBLE_MS = 260;
+/** A mouse click has nothing to wait for, so its second click may take as long as people are used to. */
+const DOUBLE_CLICK_MS = 500;
 const DOUBLE_PX = 40;
 /** A two-finger tap is over sooner than this. */
 const TWO_TAP_MS = 300;
@@ -28,6 +30,9 @@ export const HOLD_MS = 500;
 /** Speed is taken over the last moments before letting go. */
 const SPEED_MS = 90;
 const SLOWEST_GLIDE = 0.15;
+const FASTEST_GLIDE = 4;
+/** After a pinch, the finger that stays must drag this long before it can fling the map. */
+const ALONE_MS = 120;
 /** One-thumb zoom: this many pixels double the size. */
 const THUMB_PX = 90;
 
@@ -49,6 +54,9 @@ export class Gestures {
   /** This press follows a tap: a double tap, or the start of a one-thumb zoom. */
   private second = false;
   private held = false;
+  /** This press stopped a moving map, and means nothing else. */
+  private caught = false;
+  private alone = 0;
   private trail: { x: number; y: number; t: number }[] = [];
   private last: { x: number; y: number; t: number } | null = null;
   private waiting: { timer: ReturnType<typeof setTimeout>; fire: () => void } | null = null;
@@ -75,7 +83,7 @@ export class Gestures {
       this.began = t;
       this.moved = this.held = false;
       this.most = 1;
-      this.second = !!this.last && t - this.last.t <= DOUBLE_MS && Math.hypot(x - this.last.x, y - this.last.y) <= DOUBLE_PX;
+      this.second = !!this.last && t - this.last.t <= (touch ? DOUBLE_MS : DOUBLE_CLICK_MS) && Math.hypot(x - this.last.x, y - this.last.y) <= DOUBLE_PX;
       this.last = null;
       if (this.waiting) {
         clearTimeout(this.waiting.timer);
@@ -83,7 +91,8 @@ export class Gestures {
         if (!this.second) this.waiting.fire();
         this.waiting = null;
       }
-      this.on.start();
+      this.caught = this.on.start();
+      this.alone = -Infinity;
       if (touch && !this.second)
         this.holding = setTimeout(() => {
           if (this.moved || this.fingers.size !== 1) return;
@@ -130,6 +139,7 @@ export class Gestures {
     if (this.fingers.size > 0) {
       // The finger that stays goes on dragging from where it is.
       this.settle(t);
+      this.alone = t;
       // This may be a tap with two: remember where its middle was.
       if (!this.moved) this.from = { x: middle.x, y: middle.y };
       return;
@@ -140,10 +150,12 @@ export class Gestures {
       const recent = this.trail.filter((p) => t - p.t <= SPEED_MS);
       const a = recent[0];
       const b = recent.at(-1);
-      if (!this.touch || zooming || !a || !b || b.t <= a.t) return;
+      if (!this.touch || zooming || !a || !b || b.t - a.t < 10 || t - this.alone < ALONE_MS) return;
       const vx = (b.x - a.x) / (b.t - a.t);
       const vy = (b.y - a.y) / (b.t - a.t);
-      if (Math.hypot(vx, vy) >= SLOWEST_GLIDE) this.on.glide(vx, vy);
+      const speed = Math.hypot(vx, vy);
+      const k = Math.min(1, FASTEST_GLIDE / speed);
+      if (speed >= SLOWEST_GLIDE) this.on.glide(vx * k, vy * k);
       return;
     }
     if (this.most === 2) {
@@ -156,6 +168,7 @@ export class Gestures {
       this.on.step(x, y, 1);
       return;
     }
+    if (this.caught) return;
     this.last = { x, y, t };
     const fire = () => {
       this.waiting = null;

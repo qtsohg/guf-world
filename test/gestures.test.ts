@@ -4,11 +4,11 @@ import { clampView, detail, fitView, maxScale, moveView, resizeView, toWorld } f
 import { DOUBLE_MS, Gestures, glideAt, glideOver, HOLD_MS } from '../src/ui/gestures';
 
 /** Plays fingers on the map and writes down what the map was told. */
-function hand() {
+function hand(gliding = false) {
   const log: string[] = [];
   let shift = { dx: 0, dy: 0, factor: 1 };
   const g = new Gestures({
-    start: () => {},
+    start: () => gliding,
     move: (m) => {
       shift = { dx: shift.dx + m.dx, dy: shift.dy + m.dy, factor: shift.factor * m.factor };
     },
@@ -58,6 +58,27 @@ describe('gestures', () => {
     expect(shift().dx - before.dx).toBe(1);
     expect(shift().factor).toBe(before.factor);
     g.up(2, 300);
+    vi.runAllTimers();
+    expect(log).toEqual([]);
+  });
+
+  it('does not fling the map when the fingers of a pinch lift one after the other', () => {
+    const { g, log } = hand();
+    g.down(1, 100, 100, 0, true);
+    g.down(2, 200, 100, 5, true);
+    for (let i = 1; i <= 4; i++) g.move(2, 200 + 10 * i, 100, 5 + 7 * i);
+    g.up(1, 40);
+    g.move(2, 246, 100, 41);
+    g.move(2, 256, 100, 55);
+    g.up(2, 58);
+    vi.runAllTimers();
+    expect(log).toEqual([]);
+  });
+
+  it('stops a gliding map without opening what is under the finger', () => {
+    const { g, log } = hand(true);
+    g.down(1, 50, 60, 0, true);
+    g.up(1, 60);
     vi.runAllTimers();
     expect(log).toEqual([]);
   });
@@ -133,12 +154,12 @@ describe('gestures', () => {
     g.down(1, 10, 20, 0, false);
     g.up(1, 50);
     expect(log).toEqual(['tap 10 20']);
-    g.down(1, 10, 20, 150, false);
-    g.up(1, 200);
+    g.down(1, 10, 20, 430, false);
+    g.up(1, 480);
     expect(log).toEqual(['tap 10 20', 'step 10 20 1']);
-    g.down(1, 10, 20, 900, false);
-    for (let i = 1; i < 9; i++) g.move(1, 10 + 20 * i, 20, 900 + 10 * i);
-    g.up(1, 980);
+    g.down(1, 10, 20, 1100, false);
+    for (let i = 1; i < 9; i++) g.move(1, 10 + 20 * i, 20, 1100 + 10 * i);
+    g.up(1, 1180);
     vi.runAllTimers();
     expect(log.length).toBe(2);
   });

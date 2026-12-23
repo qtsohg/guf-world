@@ -451,7 +451,8 @@ export function drawAtlasYear(
   const order = [...list].sort((a, b) => a.population - b.population || a.id - b.id);
   const showVillages = overlay.zoom >= 1.8;
   // Seen from afar, on a phone, only the places that matter: the rest appear as you come closer.
-  const far = overlay.zoom < 0.6;
+  // Asking for every name asks for every place, too.
+  const far = overlay.zoom < 0.6 && (overlay.screen?.w ?? cssW) < 600 && show.towns !== 'all';
   const shown = order.filter((s) => (s.capital || s.tier === 'city' ? true : far ? false : s.tier === 'ruin' ? show.ruins : s.tier !== 'village' || showVillages));
   for (const s of shown) {
     const [x, y] = at(s.cell);
