@@ -12,6 +12,8 @@ import { MapView, type MapStyle, type PickKind } from './MapView';
 import { HistoryBook, type BookTab } from './HistoryBook';
 import { ArtifactPanel, BeastPanel, EraPanel, EventPanel, FigurePanel, Nav, RealmPanel, RegionPanel, TownPanel, YearPanel } from './Panels';
 import { Caption, StoryPanel, useFilm } from './Screening';
+import { Sheet, useSmall } from './Sheet';
+import type { Rest } from './sheet';
 import { Timeline } from './Timeline';
 import { Footprint, type Made } from './Footprint';
 import { Library } from './Library';
@@ -89,6 +91,10 @@ export function App() {
   const [book, setBook] = useState(initial.book);
   const [setup, setSetup] = useState(false);
   const [library, setLibrary] = useState(false);
+  const small = useSmall();
+  const [menu, setMenu] = useState(false);
+  const [rest, setRest] = useState<Rest>('peek');
+  const body = useRef<HTMLElement>(null);
   const [style, setStyle] = useState<MapStyle>(initial.style);
   const [debugLayer, setDebugLayer] = useState<DebugLayer>(
     DEBUG_LAYERS.includes(initial.layer as DebugLayer) ? (initial.layer as DebugLayer) : 'elevation',
@@ -276,6 +282,7 @@ export function App() {
   const applySeed = useCallback((seed: string) => {
     const trimmed = seed.trim() || '42';
     setSeedDraft(trimmed);
+    setMenu(false);
     closeAll();
     setYear(-1);
     setSettings((s) => ({ ...s, seed: trimmed, historySeed: '' }));
@@ -302,7 +309,10 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!api) return;
-      if (e.key === 'Escape') closeAll();
+      if (e.key === 'Escape') {
+        setMenu(false);
+        closeAll();
+      }
       // Leave the arrows to boxes that use them; a ticked checkbox in the map key does not.
       const el = e.target as HTMLElement;
       if (el.tagName === 'SELECT' || (el instanceof HTMLInputElement && el.type !== 'checkbox')) return;
@@ -315,7 +325,7 @@ export function App() {
       if (e.key === 'ArrowLeft') setYear((y) => Math.max(0, y - (e.shiftKey ? 10 : 1)));
     };
     const onDown = (e: PointerEvent) => {
-      reading.current = e.target instanceof Element && e.target.closest('.side, .book, .setup, .library, .footprint') !== null;
+      reading.current = e.target instanceof Element && e.target.closest('.side, .book, .setup, .more') !== null;
     };
     addEventListener('keydown', onKey);
     addEventListener('pointerdown', onDown);
@@ -337,70 +347,141 @@ export function App() {
   const eventPage = api && validId(event, api.summary().events) ? api.eventPage(event) : null;
   const eraPage = api && validId(age, api.summary().eras) ? api.eraPage(age) : null;
 
+  // On a phone a page that opens slides up to be read, and the strip that is left behind says the year.
+  const opened = [town, region, realm, figure, beast, artifact, event, age].map((x) => x ?? '').join();
+  const reads = opened.replaceAll(',', '') !== '';
+  useEffect(() => setRest((r) => (!reads ? 'peek' : r === 'peek' ? 'half' : r)), [opened, reads]);
+
   return (
     <div className={`app${playing ? ' playing' : ''}`}>
-      <header className="bar">
-        <h1>Guf-world</h1>
-        <form
-          className="seed"
-          onSubmit={(e) => {
-            e.preventDefault();
-            applySeed(seedDraft);
-          }}
-        >
-          <label>
-            Seed
-            <input value={seedDraft} onChange={(e) => setSeedDraft(e.target.value)} spellCheck={false} />
-          </label>
-          <button type="submit">Generate</button>
-          <button type="button" onClick={() => applySeed(randomSeed())}>
-            Random
+      <header className={`bar${menu ? ' menu-open' : ''}`}>
+        {small && (
+          <button className="menu" aria-expanded={menu} aria-label="Menu" onClick={() => setMenu((v) => !v)}>
+            ☰
           </button>
-          <button
-            type="button"
-            title="Same land, new history"
-            onClick={() => {
-              closeAll();
-              setSettings((s) => ({ ...s, historySeed: randomSeed() }));
+        )}
+        <h1>Guf-world</h1>
+        {small && <span className="where">{busy ? 'Working…' : settings.seed}</span>}
+        {menu && <div className="menu-veil" onClick={() => setMenu(false)} />}
+        {/* On a phone this is the menu; on a large screen it is simply part of the bar. */}
+        <div className="more">
+          <form
+            className="seed"
+            onSubmit={(e) => {
+              e.preventDefault();
+              applySeed(seedDraft);
             }}
           >
-            Re-roll history
-          </button>
-          <label>
-            Cells
-            <select value={settings.cells} onChange={(e) => {
+            <label>
+              Seed
+              <input value={seedDraft} onChange={(e) => setSeedDraft(e.target.value)} spellCheck={false} />
+            </label>
+            <button type="submit">Generate</button>
+            <button type="button" onClick={() => applySeed(randomSeed())}>
+              Random
+            </button>
+            <button
+              type="button"
+              title="Same land, new history"
+              onClick={() => {
+                setMenu(false);
                 closeAll();
-                setSettings((s) => ({ ...s, cells: Number(e.target.value) }));
-              }}>
-              {CELL_OPTIONS.map((c) => (
-                <option key={c} value={c}>
-                  {c / 1000}k
+                setSettings((s) => ({ ...s, historySeed: randomSeed() }));
+              }}
+            >
+              Re-roll history
+            </button>
+            <label>
+              Cells
+              <select value={settings.cells} onChange={(e) => {
+                  closeAll();
+                  setSettings((s) => ({ ...s, cells: Number(e.target.value) }));
+                }}>
+                {CELL_OPTIONS.map((c) => (
+                  <option key={c} value={c}>
+                    {c / 1000}k
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label title="How often disasters strike">
+              Disasters
+              <select
+                value={settings.disasters}
+                onChange={(e) => {
+                  closeAll();
+                  setSettings((s) => ({ ...s, disasters: e.target.value as Settings['disasters'] }));
+                }}
+              >
+                <option value="calm">calm</option>
+                <option value="normal">normal</option>
+                <option value="cataclysmic">cataclysmic</option>
+              </select>
+            </label>
+          </form>
+
+          <button className={`book-button${setup ? ' on' : ''}`} onClick={() => {
+              setMenu(false);
+              setFootprint(false);
+              setLibrary(false);
+              setSetup((v) => !v);
+            }} title="Peoples, presets and history length">
+            Peoples
+          </button>
+          <button
+            className={`book-button${library ? ' on' : ''}`}
+            title="Saved worlds, and this world as a file, a map, a book or notes"
+            onClick={() => {
+              setMenu(false);
+              setSetup(false);
+              setFootprint(false);
+              setLibrary((v) => !v);
+            }}
+          >
+            Library
+          </button>
+          <div className="status">
+            {busy
+              ? 'Working…'
+              : api &&
+                made && (
+                  <button
+                    title="Size and speed of this world"
+                    onClick={() => {
+                      setMenu(false);
+                      setSetup(false);
+                      setLibrary(false);
+                      setFootprint((v) => !v);
+                    }}
+                  >
+                    {inTime(made.totalMs)} · {inMB(api.summary().memory.map + api.summary().memory.records)}
+                  </button>
+                )}
+            <span className="version" title="Goes up with every update of the app">v{__APP_VERSION__}</span>
+          </div>
+        </div>
+        <button className={`book-button${book ? ' on' : ''}`} onClick={() => {
+            film?.pause();
+            setBook((b) => !b);
+          }} disabled={!api}>
+          History
+        </button>
+        <div className="styles" role="group" aria-label="Map style">
+          {(['atlas', 'political', 'debug'] as const).map((st) => (
+            <button key={st} className={st === style ? 'on' : ''} onClick={() => setStyle(st)}>
+              {st[0]!.toUpperCase() + st.slice(1)}
+            </button>
+          ))}
+          {style === 'debug' && (
+            <select value={debugLayer} onChange={(e) => setDebugLayer(e.target.value as DebugLayer)} aria-label="Debug layer">
+              {DEBUG_LAYERS.map((l) => (
+                <option key={l} value={l}>
+                  {l}
                 </option>
               ))}
             </select>
-          </label>
-          <label title="How often disasters strike">
-            Disasters
-            <select
-              value={settings.disasters}
-              onChange={(e) => {
-                closeAll();
-                setSettings((s) => ({ ...s, disasters: e.target.value as Settings['disasters'] }));
-              }}
-            >
-              <option value="calm">calm</option>
-              <option value="normal">normal</option>
-              <option value="cataclysmic">cataclysmic</option>
-            </select>
-          </label>
-        </form>
-        <button className={`book-button${setup ? ' on' : ''}`} onClick={() => {
-            setFootprint(false);
-            setLibrary(false);
-            setSetup((v) => !v);
-          }} title="Peoples, presets and history length">
-          Peoples
-        </button>
+          )}
+        </div>
         {setup && (
           <WorldSetup
             settings={settings}
@@ -414,23 +495,6 @@ export function App() {
             }}
           />
         )}
-        <button className={`book-button${book ? ' on' : ''}`} onClick={() => {
-            film?.pause();
-            setBook((b) => !b);
-          }} disabled={!api}>
-          History
-        </button>
-        <button
-          className={`book-button${library ? ' on' : ''}`}
-          title="Saved worlds, and this world as a file, a map, a book or notes"
-          onClick={() => {
-            setSetup(false);
-            setFootprint(false);
-            setLibrary((v) => !v);
-          }}
-        >
-          Library
-        </button>
         {library && (
           <Library
             api={busy ? null : api}
@@ -449,41 +513,7 @@ export function App() {
             onClose={() => setLibrary(false)}
           />
         )}
-        <div className="styles" role="group" aria-label="Map style">
-          {(['atlas', 'political', 'debug'] as const).map((st) => (
-            <button key={st} className={st === style ? 'on' : ''} onClick={() => setStyle(st)}>
-              {st[0]!.toUpperCase() + st.slice(1)}
-            </button>
-          ))}
-          {style === 'debug' && (
-            <select value={debugLayer} onChange={(e) => setDebugLayer(e.target.value as DebugLayer)} aria-label="Debug layer">
-              {DEBUG_LAYERS.map((l) => (
-                <option key={l} value={l}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
         {footprint && api && made && !busy && <Footprint api={api} last={made} onClose={() => setFootprint(false)} />}
-        <div className="status">
-          {busy
-            ? 'Working…'
-            : api &&
-              made && (
-                <button
-                  title="Size and speed of this world"
-                  onClick={() => {
-                    setSetup(false);
-                    setLibrary(false);
-                    setFootprint((v) => !v);
-                  }}
-                >
-                  {inTime(made.totalMs)} · {inMB(api.summary().memory.map + api.summary().memory.records)}
-                </button>
-              )}
-          <span className="version" title="Goes up with every update of the app">v{__APP_VERSION__}</span>
-        </div>
       </header>
 
       {notice && (
@@ -495,7 +525,7 @@ export function App() {
         </p>
       )}
 
-      <main className="body">
+      <main className="body" ref={body}>
         <section className="map">
           {api && (
             <MapView
@@ -510,6 +540,7 @@ export function App() {
               show={show}
               film={film!}
               playing={playing}
+              follow={small}
               onPick={pick}
               onHover={(cell, t, r) => setHover({ cell, town: t, region: r })}
             />
@@ -522,7 +553,7 @@ export function App() {
             </Nav.Provider>
           )}
         </section>
-        <aside className="side">
+        <Sheet body={body} small={small} rest={rest} onRest={setRest}>
           <Nav.Provider value={nav}>
           {api &&
             (eraPage ? (
@@ -570,7 +601,7 @@ export function App() {
               <YearPanel api={api} year={shownYear} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
             ))}
           </Nav.Provider>
-        </aside>
+        </Sheet>
       </main>
 
       {api && film && <Timeline api={api} year={shownYear} onYear={setYear} film={film} onPlay={togglePlay} age={eraPage ? age : null} onAge={setAge} />}

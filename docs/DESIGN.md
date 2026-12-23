@@ -746,6 +746,15 @@ Storybook, Illustrated and Relief styles, Legends browser, history playback anim
 - **Pace:** the count runs through every year, but the map is drawn anew at most three times a second, and less often on a slow phone. No scene is ever skipped.
 - **Beside the map** stands the story so far, unless a town or realm page is open: then that page moves through the years. On a phone the map has the whole screen while history plays.
 
+**Then: a screen made for a phone** (`src/ui/Sheet.tsx`, `sheet.ts`, one block at the end of `app.css`).
+
+- **One line of buttons:** the menu, the world's name, History and the map style. Seed, size, disasters, Peoples and Library are in the menu, and so is the app version. The Debug maps are left out there, except by link.
+- **The sheet:** what there is to read slides over the map from below, by its grip or with a flick, and rests as a strip, at half, or nearly full. Opening a page lifts it, going back lowers it. The map is drawn again only when the sheet rests. A chosen town is brought on screen if it is not there.
+- **On its side** the sheet comes from the right, and is open or shut.
+- **Small furniture:** the compass shrinks, and the scale bar stands under or beside the map where there is room, so it covers nothing. Fingers pinch, so touch screens lose the + and − buttons.
+
+Large screens look as they did.
+
 ### M7: DM co-pilot (L, later)
 
 Ask questions with answers that cite events; tweak the story through interventions with a before/after view; the DM layer. See [section 12](#12-later-the-ai-co-pilot).

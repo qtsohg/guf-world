@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SettlementState, WorldApi } from '../gen/api';
 import { drawAtlasBase } from '../render/atlas';
-import { drawAtlasYear, drawFurniture, washForPolitical, type AtlasDrawn, type MapHit, type MapShow } from '../render/atlasYear';
+import { drawAtlasYear, drawFurniture, isSmallSheet, washForPolitical, type AtlasDrawn, type MapHit, type MapShow } from '../render/atlasYear';
 import { drawDebug, type DebugLayer } from '../render/debug';
 import { drawSettlements } from '../render/flatMap';
 import { detail, fitView, moveView, resizeView, toScreen, toWorld, type View } from '../render/view';
@@ -25,6 +25,8 @@ interface Props {
   show: MapShow;
   film: Film;
   playing: boolean;
+  /** Keep the chosen town on screen: on a phone a page takes half the map away. */
+  follow: boolean;
   onPick: (kind: PickKind, id: number | null) => void;
   onHover: (cell: number | null, settlement: SettlementState | null, region: number | null) => void;
 }
@@ -107,7 +109,7 @@ function describe(api: WorldApi, year: number, u: { cell: number | null; s: Sett
  * drawing is moved and scaled, which keeps up with a finger on any phone.
  */
 export function MapView(props: Props) {
-  const { api, year, style, debugLayer, selected, selectedRegion, selectedRealm, focusCell, show, film, playing, onPick, onHover } = props;
+  const { api, year, style, debugLayer, selected, selectedRegion, selectedRealm, focusCell, show, film, playing, follow, onPick, onHover } = props;
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene | null>(null);
@@ -216,7 +218,7 @@ export function MapView(props: Props) {
       const [x, y] = toScreen(v, ...s.api.cellCenter(m.cell));
       if (x > -60 && y > -60 && x < s.w + 60 && y < s.h + 60) drawMark(ctx, x, y, m.kind, m.great, now - m.from);
     }
-    if (s.style !== 'debug') drawFurniture(ctx, s.api, v, s.w, s.h);
+    if (s.style !== 'debug') drawFurniture(ctx, s.api, v, s.w, s.h, isSmallSheet(s.w, s.h));
   }, []);
 
   /** Draws the scene in full: the land if it changed or the map was moved, and the year. */
@@ -367,6 +369,30 @@ export function MapView(props: Props) {
   );
 
   const moveBy = (m: { dx: number; dy: number; factor: number; x: number; y: number }) => view.current && go(moveView(api, fit.current!, view.current, m, size.w, size.h));
+  /** Brings a place on screen, if it is not there. */
+  const bring = (cell: number) => {
+    const v = view.current;
+    if (!v || !size.w) return;
+    const [x, y] = toScreen(v, ...api.cellCenter(cell));
+    const m = 30;
+    if (x > m && y > m && x < size.w - m && y < size.h - m) return;
+    const [dx, dy] = [size.w / 2 - x, size.h / 2 - y];
+    let done = 0;
+    run((ms) => {
+      const t = Math.min(1, ms / STEP_MS);
+      const eased = 1 - (1 - t) ** 3;
+      moveBy({ dx: dx * (eased - done), dy: dy * (eased - done), factor: 1, x: 0, y: 0 });
+      done = eased;
+      return t >= 1;
+    });
+  };
+  useEffect(() => {
+    if (!follow || selected === null) return;
+    const s = api.settlementsAt(year).find((t) => t.id === selected);
+    if (s) bring(s.cell);
+    // Only when a page opens or the map changes size: after that the map is the reader's to move.
+  }, [follow, api, selected, size]);
+
   /** One zoom step, eased, around a point that stays put. */
   const zoomStep = (x: number, y: number, factor: number) => {
     let done = 0;

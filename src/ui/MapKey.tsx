@@ -69,7 +69,7 @@ const TOGGLES: [Exclude<keyof MapShow, 'towns'>, string, string][] = [
 export function MapKey({ show, onShow }: { show: MapShow; onShow: (s: MapShow) => void }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="map-key">
+    <div className={`map-key${open ? ' open' : ''}`}>
       {open && (
         <div className="map-key-body">
           <ul>

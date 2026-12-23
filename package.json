@@ -1,7 +1,7 @@
 {
   "name": "guf-world",
   "private": true,
-  "version": "0.16.0",
+  "version": "0.17.0",
   "type": "module",
   "description": "A Dwarf Fortress-style fantasy world generator for the browser.",
   "scripts": {

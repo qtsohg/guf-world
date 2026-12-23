@@ -545,10 +545,11 @@ export function drawAtlasYear(
     const vy0 = Math.max(view.offsetY, on.y);
     const vx0 = Math.max(view.offsetX, on.x);
     const vy1 = Math.min(view.offsetY + H * view.scale, on.y + on.h);
-    taken.push({ x0: vx1 - 82, y0: vy0 + 10, x1: vx1 - 10, y1: vy0 + 90 });
-    taken.push({ x0: vx0 + 8, y0: vy1 - 44, x1: vx0 + 200, y1: vy1 - 6 });
+    const small = overlay.screen !== undefined && isSmallSheet(on.w, on.h);
+    taken.push(small ? { x0: vx1 - 44, y0: vy0 + 4, x1: vx1 - 4, y1: vy0 + 50 } : { x0: vx1 - 82, y0: vy0 + 10, x1: vx1 - 10, y1: vy0 + 90 });
+    if (!small || view.offsetY + H * view.scale + BELOW >= on.y + on.h) taken.push({ x0: vx0 + 8, y0: vy1 - 44, x1: vx0 + (small ? 140 : 200), y1: vy1 - 6 });
     // The zoom buttons sit over the top-left corner of the canvas.
-    taken.push({ x0: on.x, y0: on.y, x1: on.x + 64, y1: on.y + 130 });
+    taken.push({ x0: on.x, y0: on.y, x1: on.x + 64, y1: on.y + (small ? 56 : 130) });
   }
 
   // Capitals' names come first: a realm label must never hide its seat.
@@ -882,7 +883,13 @@ function drawBorder(ctx: CanvasRenderingContext2D, api: WorldApi, view: View) {
 }
 
 /** The compass and the scale bar, which stay in their corners of the screen. */
-export function drawFurniture(ctx: CanvasRenderingContext2D, api: WorldApi, view: View, cssW: number, cssH: number) {
+/** Whether the map is shown so small that its furniture must be, too. */
+export const isSmallSheet = (cssW: number, cssH: number) => cssW < 600 || cssH < 400;
+
+/** Room the scale bar needs below the map to stand there rather than on it. */
+const BELOW = 34;
+
+export function drawFurniture(ctx: CanvasRenderingContext2D, api: WorldApi, view: View, cssW: number, cssH: number, small = false) {
   const { widthKm: W, heightKm: H } = api.size;
   const x0 = view.offsetX;
   const y0 = view.offsetY;
@@ -895,10 +902,10 @@ export function drawFurniture(ctx: CanvasRenderingContext2D, api: WorldApi, view
   const vy1 = Math.min(y1, cssH);
 
   // Compass rose, top right.
-  const cx = vx1 - 46;
-  const cy = vy0 + 52;
+  const k = small ? 0.55 : 1;
   ctx.save();
-  ctx.translate(cx, cy);
+  ctx.translate(vx1 - (small ? 24 : 46), vy0 + (small ? 30 : 52));
+  ctx.scale(k, k);
   ctx.fillStyle = 'rgba(244,234,210,0.75)';
   ctx.beginPath();
   ctx.arc(0, 0, 25, 0, Math.PI * 2);
@@ -925,7 +932,7 @@ export function drawFurniture(ctx: CanvasRenderingContext2D, api: WorldApi, view
     }
   }
   ctx.fillStyle = INK;
-  ctx.font = "bold 12px Georgia, 'Palatino Linotype', serif";
+  ctx.font = `bold ${small ? 16 : 12}px Georgia, 'Palatino Linotype', serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
   ctx.lineWidth = 3;
@@ -936,12 +943,17 @@ export function drawFurniture(ctx: CanvasRenderingContext2D, api: WorldApi, view
 
   // Scale bar, bottom left: a round number of km about 120 px long.
   const nice = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000];
-  const km = nice.find((k) => k * view.scale >= 110) ?? 2000;
+  const km = nice.find((n) => n * view.scale >= (small ? 55 : 110)) ?? 2000;
   const len = km * view.scale;
-  const sx = vx0 + 18;
-  const sy = vy1 - 22;
-  ctx.fillStyle = 'rgba(244,234,210,0.8)';
-  ctx.fillRect(sx - 8, sy - 18, len + 46, 30);
+  // A small map has nothing to spare: under it or beside it, where there is room.
+  const below = small && y1 + BELOW < cssH;
+  const beside = small && !below && x0 > len + 50;
+  const sx = beside ? x0 - len - 40 : vx0 + 18;
+  const sy = below ? y1 + 24 : vy1 - 22;
+  if (!below && !beside) {
+    ctx.fillStyle = 'rgba(244,234,210,0.8)';
+    ctx.fillRect(sx - 8, sy - 18, len + 46, 30);
+  }
   ctx.strokeStyle = INK;
   ctx.lineWidth = 0.8;
   for (let i = 0; i < 4; i++) {
