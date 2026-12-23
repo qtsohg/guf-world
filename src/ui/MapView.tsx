@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SettlementState, WorldApi } from '../gen/api';
 import { drawAtlasBase } from '../render/atlas';
-import { drawAtlasYear, washForPolitical, type AtlasDrawn, type MapHit, type MapShow } from '../render/atlasYear';
+import { drawAtlasYear, drawFurniture, washForPolitical, type AtlasDrawn, type MapHit, type MapShow } from '../render/atlasYear';
 import { drawDebug, type DebugLayer } from '../render/debug';
 import { drawSettlements } from '../render/flatMap';
-import { fitView, toScreen, toWorld, type View } from '../render/view';
+import { detail, fitView, moveView, resizeView, toScreen, toWorld, type View } from '../render/view';
+import { Gestures, glideAt, glideOver, type GestureEvents } from './gestures';
 
 export type MapStyle = 'atlas' | 'political' | 'debug';
 
@@ -24,17 +25,49 @@ interface Props {
   onHover: (cell: number | null, settlement: SettlementState | null, region: number | null) => void;
 }
 
-interface Base {
+/**
+ * The map as last drawn in full: more than fits the screen, so it can be moved
+ * about without drawing anything again.
+ */
+interface Scene {
   api: WorldApi;
   style: MapStyle;
   layer: DebugLayer;
   w: number;
   h: number;
+  /** The view on screen it was drawn for. */
+  live: View;
+  /** The same view on the larger canvas. */
   view: View;
+  pad: number;
+  dpr: number;
+  /** What does not change with the year. */
+  base: HTMLCanvasElement;
+  /** With the year drawn over it. */
+  map: HTMLCanvasElement;
+}
+
+/** The whole map, to show where the scene does not reach yet: blurred, but never blank. */
+interface Backdrop {
+  api: WorldApi;
+  style: MapStyle;
+  layer: DebugLayer;
+  view: View;
+  dpr: number;
   canvas: HTMLCanvasElement;
 }
 
-const MAX_ZOOM = 14;
+/** How long a zoom step takes. */
+const STEP_MS = 220;
+const REST_MS = 160;
+
+const same = (a: View, b: View) => a.scale === b.scale && a.offsetX === b.offsetX && a.offsetY === b.offsetY;
+const newCanvas = (w: number, h: number) => {
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w));
+  c.height = Math.max(1, Math.round(h));
+  return c;
+};
 
 /** The small label by the pointer: what this is, and whose. */
 function describe(api: WorldApi, year: number, u: { cell: number | null; s: SettlementState | null; hit: MapHit | null; region: number | null }): [string, string] | null {
@@ -64,25 +97,39 @@ function describe(api: WorldApi, year: number, u: { cell: number | null; s: Sett
 }
 
 /**
- * The map. Everything that doesn't change with the year is drawn once per
- * view into a cached bitmap; while panning or zooming that bitmap is moved
- * and scaled, and redrawn sharp once the gesture rests.
+ * The map. It is drawn in full only when it rests; while it moves, that
+ * drawing is moved and scaled, which keeps up with a finger on any phone.
  */
 export function MapView(props: Props) {
   const { api, year, style, debugLayer, selected, selectedRegion, selectedRealm, focusCell, show, onPick, onHover } = props;
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const base = useRef<Base | null>(null);
+  const scene = useRef<Scene | null>(null);
+  const backdrop = useRef<Backdrop | null>(null);
   const view = useRef<View | null>(null);
   const fit = useRef<View | null>(null);
   const drawn = useRef<AtlasDrawn>({ towns: [], hits: [] });
   const settle = useRef<number | undefined>(undefined);
-  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const placed = useRef<{ api: WorldApi; fit: View; view: View; w: number; h: number } | null>(null);
+  /** A glide or a zoom step under way. */
+  const motion = useRef(0);
+  const acts = useRef<GestureEvents>(null!);
+  const gestures = useRef<Gestures | null>(null);
+  gestures.current ??= new Gestures({
+    start: () => acts.current.start(),
+    move: (m) => acts.current.move(m),
+    glide: (vx, vy) => acts.current.glide(vx, vy),
+    tap: (x, y, touch) => acts.current.tap(x, y, touch),
+    step: (x, y, way) => acts.current.step(x, y, way),
+    hold: (x, y) => acts.current.hold(x, y),
+  });
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [tick, setTick] = useState(0);
+  /** Goes up when the map has come to rest somewhere else and wants drawing. */
+  const [rest, setRest] = useState(0);
+  const rested = useRef(0);
   const [hoverRegion, setHoverRegion] = useState<number | null>(null);
   /** Where the pointer rests, so its label can follow the year and the view. */
-  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const pointer = useRef<{ x: number; y: number; touch: boolean } | null>(null);
   const [tip, setTip] = useState<{ x: number; y: number; title: string; text: string } | null>(null);
 
   useEffect(() => {
@@ -94,102 +141,171 @@ export function MapView(props: Props) {
     return () => ro.disconnect();
   }, []);
 
-  // A new world or window size: fit the whole map.
+  // A new world: show all of it. A new window size: stay where we are.
   useEffect(() => {
     if (size.w === 0 || size.h === 0) return;
-    fit.current = fitView(api, size.w, size.h, 14);
-    view.current = fit.current;
-    setTick((t) => t + 1);
+    stop();
+    const was = placed.current;
+    fit.current = fitView(api, size.w, size.h, Math.min(14, size.w * 0.02));
+    view.current = was?.api === api ? resizeView(api, { ...was, view: view.current! }, fit.current, size.w, size.h) : fit.current;
+    placed.current = { api, fit: fit.current, view: view.current, w: size.w, h: size.h };
+    setRest((t) => t + 1);
   }, [api, size]);
 
-  const buildBase = useCallback(
-    (v: View): Base => {
-      const dpr = window.devicePixelRatio || 1;
-      const off = document.createElement('canvas');
-      off.width = size.w * dpr;
-      off.height = size.h * dpr;
-      const ctx = off.getContext('2d')!;
+  const drawBase = useCallback(
+    (c: HTMLCanvasElement, v: View, dpr: number) => {
+      const ctx = c.getContext('2d')!;
+      const [w, h] = [c.width / dpr, c.height / dpr];
       const t0 = performance.now();
       if (style === 'debug') {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         drawDebug(ctx, api, v, debugLayer);
       } else {
-        drawAtlasBase(ctx, api, v, size.w, size.h, dpr);
+        drawAtlasBase(ctx, api, v, w, h, dpr);
         if (style === 'political') washForPolitical(ctx, api, v, dpr);
       }
       if (import.meta.env.DEV) console.debug(`map base ${style}: ${(performance.now() - t0).toFixed(0)} ms`);
-      return { api, style, layer: debugLayer, w: size.w, h: size.h, view: { ...v }, canvas: off };
     },
-    [api, style, debugLayer, size],
+    [api, style, debugLayer],
   );
 
-  // Paint: the cached base (moved if the view changed since), then the year's layer.
+  /** Puts the map on screen as the view is now, from what is already drawn. */
+  const paint = useCallback(() => {
+    const c = canvas.current;
+    const v = view.current;
+    const s = scene.current;
+    if (!c || !v || !s) return;
+    const { dpr } = s;
+    const ctx = c.getContext('2d')!;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#e8dcbf';
+    ctx.fillRect(0, 0, c.width, c.height);
+    const put = (img: HTMLCanvasElement, from: View, its: number) => {
+      const k = v.scale / from.scale;
+      const f = (dpr / its) * k;
+      const [x, y] = [dpr * (v.offsetX - from.offsetX * k), dpr * (v.offsetY - from.offsetY * k)];
+      if (f === 1) ctx.setTransform(1, 0, 0, 1, Math.round(x), Math.round(y));
+      else ctx.setTransform(f, 0, 0, f, x, y);
+      ctx.drawImage(img, 0, 0);
+    };
+    const b = backdrop.current;
+    if (b && !same(v, s.live)) put(b.canvas, b.view, b.dpr);
+    put(s.map, s.view, s.dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (s.style !== 'debug') drawFurniture(ctx, s.api, v, s.w, s.h);
+  }, []);
+
+  /** Draws the scene in full: the land if it changed or the map was moved, and the year. */
   useEffect(() => {
     const c = canvas.current;
     const v = view.current;
     if (!c || !v || size.w === 0 || size.h === 0) return;
     const dpr = window.devicePixelRatio || 1;
-    let b = base.current;
-    const stale = !b || b.api !== api || b.style !== style || b.layer !== debugLayer || b.w !== size.w || b.h !== size.h;
-    if (stale) b = base.current = buildBase(v);
-    const moved = b!.view.scale !== v.scale || b!.view.offsetX !== v.offsetX || b!.view.offsetY !== v.offsetY;
+    let s = scene.current;
+    const stale = !s || s.api !== api || s.style !== style || s.layer !== debugLayer || s.w !== size.w || s.h !== size.h || s.dpr !== dpr;
+    // A year that changes under a moving finger is drawn on the old scene; the land waits for a rest.
+    const pause = rested.current !== rest;
+    rested.current = rest;
+    if (!s || stale || (pause && !same(s.live, v))) {
+      // A finger moves the map further before it looks again than a mouse does.
+      // Whole device pixels, or the map at rest would be smeared over the ones between.
+      const pad = Math.round(Math.max(size.w, size.h) * (matchMedia('(pointer: coarse)').matches ? 0.2 : 0.08) * dpr) / dpr;
+      const [w, h] = [(size.w + 2 * pad) * dpr, (size.h + 2 * pad) * dpr];
+      const fits = s && s.base.width === Math.round(w) && s.base.height === Math.round(h);
+      const padded = { scale: v.scale, offsetX: v.offsetX + pad, offsetY: v.offsetY + pad };
+      s = scene.current = { api, style, layer: debugLayer, w: size.w, h: size.h, live: v, view: padded, pad, dpr, base: fits ? s!.base : newCanvas(w, h), map: fits ? s!.map : newCanvas(w, h) };
+      drawBase(s.base, s.view, dpr);
+    }
+    const b = backdrop.current;
+    if (!b || b.api !== api || b.style !== style || b.layer !== debugLayer) {
+      const f = fit.current!;
+      const [w, h] = [api.size.widthKm * f.scale, api.size.heightKm * f.scale];
+      const whole = { scale: f.scale, offsetX: 0, offsetY: 0 };
+      const img = newCanvas(w, h);
+      if (same(v, f)) img.getContext('2d')!.drawImage(s.base, s.view.offsetX * dpr, s.view.offsetY * dpr, w * dpr, h * dpr, 0, 0, img.width, img.height);
+      else drawBase(img, whole, 1);
+      backdrop.current = { api, style, layer: debugLayer, view: whole, dpr: 1, canvas: img };
+    }
 
-    if (c.width !== size.w * dpr || c.height !== size.h * dpr) {
-      c.width = size.w * dpr;
-      c.height = size.h * dpr;
+    const ctx = s.map.getContext('2d')!;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, s.map.width, s.map.height);
+    ctx.drawImage(s.base, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (style === 'debug') {
+      drawn.current = { towns: drawSettlements(ctx, api, s.view, { year, hoverCell: null, selected, focusCell }), hits: [] };
+    } else {
+      const zoom = detail(api, fit.current!, s.view);
+      const political = style === 'political';
+      drawn.current = drawAtlasYear(
+        ctx,
+        api,
+        s.view,
+        { year, selected, focusCell, hoverRegion: political ? null : hoverRegion, selectedRegion, selectedRealm, zoom, political, show, screen: { x: s.pad, y: s.pad, w: size.w, h: size.h } },
+        s.map.width / dpr,
+        s.map.height / dpr,
+        dpr,
+      );
+    }
+
+    const [cw, ch] = [Math.round(size.w * dpr), Math.round(size.h * dpr)];
+    if (c.width !== cw || c.height !== ch) {
+      c.width = cw;
+      c.height = ch;
       c.style.width = `${size.w}px`;
       c.style.height = `${size.h}px`;
     }
-    const ctx = c.getContext('2d')!;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#e8dcbf';
-    ctx.fillRect(0, 0, c.width, c.height);
-    const ratio = v.scale / b!.view.scale;
-    ctx.setTransform(ratio, 0, 0, ratio, dpr * (v.offsetX - b!.view.offsetX * ratio), dpr * (v.offsetY - b!.view.offsetY * ratio));
-    ctx.drawImage(b!.canvas, 0, 0);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    if (style === 'debug') {
-      drawn.current = { towns: drawSettlements(ctx, api, v, { year, hoverCell: null, selected, focusCell }), hits: [] };
-    } else {
-      const zoom = v.scale / (fit.current?.scale ?? v.scale);
-      const political = style === 'political';
-      drawn.current = drawAtlasYear(ctx, api, v, { year, selected, focusCell, hoverRegion: political ? null : hoverRegion, selectedRegion, selectedRealm, zoom, political, show }, size.w, size.h, dpr);
-    }
-
+    paint();
     // What lies under a resting pointer changes with the year and the view.
-    if (pointer.current) showTip(pointer.current.x, pointer.current.y);
+    if (pointer.current) showTip(pointer.current.x, pointer.current.y, under(pointer.current.x, pointer.current.y, pointer.current.touch));
+  }, [api, size, year, style, debugLayer, selected, selectedRegion, selectedRealm, show, focusCell, hoverRegion, rest, drawBase, paint]);
 
-    if (moved) {
-      // Redraw sharp once the gesture rests.
-      window.clearTimeout(settle.current);
-      settle.current = window.setTimeout(() => {
-        base.current = buildBase(view.current!);
-        setTick((t) => t + 1);
-      }, 160);
-    }
-  }, [api, size, year, style, debugLayer, selected, selectedRegion, selectedRealm, show, focusCell, hoverRegion, tick, buildBase]);
-
-  /** Keep the map on screen and the zoom within bounds. */
-  const clampView = (v: View): View => {
-    const f = fit.current!;
-    const scale = Math.max(f.scale, Math.min(f.scale * MAX_ZOOM, v.scale));
-    const w = api.size.widthKm * scale;
-    const h = api.size.heightKm * scale;
-    const clampAxis = (off: number, span: number, screen: number) =>
-      span <= screen ? (screen - span) / 2 : Math.min(40, Math.max(screen - span - 40, off));
-    return { scale, offsetX: clampAxis(v.offsetX, w, size.w), offsetY: clampAxis(v.offsetY, h, size.h) };
+  /** Moves the map now, and draws it afresh once it has rested. */
+  const go = (v: View) => {
+    view.current = v;
+    if (placed.current) placed.current.view = v;
+    pointer.current = null;
+    setTip(null);
+    paint();
+    window.clearTimeout(settle.current);
+    settle.current = window.setTimeout(() => setRest((t) => t + 1), REST_MS);
   };
+  const stop = () => {
+    cancelAnimationFrame(motion.current);
+    motion.current = 0;
+  };
+  /** Runs a movement frame by frame until it says it is done. */
+  const run = (frame: (ms: number) => boolean) => {
+    stop();
+    const t0 = performance.now();
+    const next = () => {
+      motion.current = requestAnimationFrame(() => {
+        if (frame(performance.now() - t0)) motion.current = 0;
+        else next();
+      });
+    };
+    next();
+  };
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(motion.current);
+      window.clearTimeout(settle.current);
+      gestures.current?.cancel();
+    },
+    [],
+  );
 
-  const zoomAt = (px: number, py: number, factor: number) => {
-    const v = view.current;
-    if (!v) return;
-    const [wx, wy] = toWorld(v, px, py);
-    const f = fit.current!;
-    // Clamp first, so the point under the pointer stays put at the zoom limits.
-    const scale = Math.max(f.scale, Math.min(f.scale * MAX_ZOOM, v.scale * factor));
-    view.current = clampView({ scale, offsetX: px - wx * scale, offsetY: py - wy * scale });
-    setTick((t) => t + 1);
+  const moveBy = (m: { dx: number; dy: number; factor: number; x: number; y: number }) => view.current && go(moveView(api, fit.current!, view.current, m, size.w, size.h));
+  /** One zoom step, eased, around a point that stays put. */
+  const zoomStep = (x: number, y: number, factor: number) => {
+    let done = 0;
+    run((ms) => {
+      const t = Math.min(1, ms / STEP_MS);
+      const eased = 1 - (1 - t) ** 3;
+      moveBy({ dx: 0, dy: 0, factor: factor ** (eased - done), x, y });
+      done = eased;
+      return t >= 1;
+    });
   };
 
   // Wheel zoom needs a non-passive listener to stop the page scrolling.
@@ -199,7 +315,10 @@ export function MapView(props: Props) {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const rect = c.getBoundingClientRect();
-      zoomAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * 0.0015));
+      stop();
+      // A pinch on a trackpad arrives as a wheel with Ctrl, in much smaller steps;
+      // so does a real wheel with Ctrl held, in big ones.
+      moveBy({ dx: 0, dy: 0, factor: Math.exp(e.ctrlKey ? -0.01 * Math.max(-25, Math.min(25, e.deltaY)) : -e.deltaY * 0.0015), x: e.clientX - rect.left, y: e.clientY - rect.top });
     };
     c.addEventListener('wheel', onWheel, { passive: false });
     return () => c.removeEventListener('wheel', onWheel);
@@ -227,15 +346,21 @@ export function MapView(props: Props) {
     return [e.clientX - rect.left, e.clientY - rect.top] as const;
   };
 
-  const under = (px: number, py: number) => {
+  /** What lies at a point on screen. A fingertip covers more than a pointer. */
+  const under = (px: number, py: number, touch = false) => {
     const v = view.current!;
+    const reach = touch ? 2.2 : 1;
     const [x, y] = toWorld(v, px, py);
     const inside = x >= 0 && y >= 0 && x <= api.size.widthKm && y <= api.size.heightKm;
     const cell = inside ? api.cellAt(x, y) : null;
     // A realm's big name wins over the dots it covers; then a symbol right under
     // the pointer, then other names and marks, then a symbol close by.
     let hit: MapHit | null = null;
-    for (const h of drawn.current.hits) if (px >= h.x0 && px <= h.x1 && py >= h.y0 && py <= h.y1) hit = h;
+    // Names and marks were placed on the scene, which may have moved since.
+    const at = scene.current!.view;
+    const hx = at.offsetX + ((px - v.offsetX) * at.scale) / v.scale;
+    const hy = at.offsetY + ((py - v.offsetY) * at.scale) / v.scale;
+    for (const h of drawn.current.hits) if (hx >= h.x0 && hx <= h.x1 && hy >= h.y0 && hy <= h.y1) hit = h;
     let s = hit?.kind === 'realm' ? null : pick(px, py, 5);
     // A lich lairs in a ruin: the lair is what is drawn there.
     if (s?.tier === 'ruin' && hit?.kind === 'beast') s = null;
@@ -246,7 +371,7 @@ export function MapView(props: Props) {
       hit = null;
     }
     // On the political map the land itself is worth clicking, so towns reach less far.
-    if (!s && !hit) s = pick(px, py, style === 'political' ? 6 : 9);
+    if (!s && !hit) s = pick(px, py, (style === 'political' ? 6 : 9) * reach);
     const region = cell !== null && !s && !hit ? api.layers().regionOf[cell]! : null;
     return { cell, s, hit, region };
   };
@@ -257,63 +382,96 @@ export function MapView(props: Props) {
     setTip((t) => (t && next && t.x === x && t.y === y && t.title === next.title && t.text === next.text ? t : next));
   };
 
+  const open = (px: number, py: number, touch: boolean) => {
+    if (!view.current || !scene.current) return;
+    const { cell, s, hit, region } = under(px, py, touch);
+    const owner = cell === null ? -1 : api.territoryAt(year)[cell]!;
+    if (s) onPick('town', s.id);
+    else if (hit) onPick(hit.kind, hit.id);
+    // On the political map the land stands for its realm.
+    else if (style === 'political' && owner >= 0) onPick('realm', owner);
+    else onPick('region', region);
+  };
+
+  const shift = useRef(false);
+  // The gestures live as long as the map; what they do follows the latest render.
+  acts.current = {
+    start: () => {
+      const caught = motion.current !== 0;
+      stop();
+      // The label of a held finger goes with the next touch.
+      if (pointer.current?.touch) {
+        pointer.current = null;
+        setTip(null);
+      }
+      return caught;
+    },
+    move: moveBy,
+    glide: (vx, vy) => {
+      let [x, y] = [0, 0];
+      run((ms) => {
+        const [nx, ny] = [glideAt(vx, ms), glideAt(vy, ms)];
+        const was = view.current!;
+        moveBy({ dx: nx - x, dy: ny - y, factor: 1, x: 0, y: 0 });
+        [x, y] = [nx, ny];
+        // Over when it is slow, or at the edge of the map.
+        return glideOver(vx, vy, ms) || (ms > 50 && same(was, view.current!));
+      });
+    },
+    tap: open,
+    step: (x, y, way) => zoomStep(x, y, shift.current ? 0.5 : way > 0 ? 2 : 0.5),
+    hold: (x, y) => {
+      if (!view.current || !scene.current) return;
+      pointer.current = { x, y, touch: true };
+      showTip(x, y, under(x, y, true));
+    },
+  };
+
   return (
     <div ref={wrap} className="canvas-wrap">
       <canvas
         ref={canvas}
         onPointerDown={(e) => {
-          const [x, y] = local(e);
-          drag.current = { x, y, moved: false };
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          shift.current = e.shiftKey;
           e.currentTarget.setPointerCapture(e.pointerId);
+          gestures.current!.down(e.pointerId, ...local(e), e.timeStamp, e.pointerType !== 'mouse');
         }}
         onPointerMove={(e) => {
-          const v = view.current;
-          if (!v) return;
+          if (!view.current || !scene.current) return;
           const [px, py] = local(e);
-          const d = drag.current;
-          if (d) {
-            if (!d.moved && Math.hypot(px - d.x, py - d.y) > 3) d.moved = true;
-            if (d.moved) {
-              view.current = clampView({ ...v, offsetX: v.offsetX + px - d.x, offsetY: v.offsetY + py - d.y });
-              d.x = px;
-              d.y = py;
-              e.currentTarget.style.cursor = 'grabbing';
-              setTick((t) => t + 1);
-              pointer.current = null;
-              setTip(null);
-              return;
-            }
+          const g = gestures.current!;
+          g.move(e.pointerId, px, py, e.timeStamp);
+          if (g.moving) {
+            e.currentTarget.style.cursor = 'grabbing';
+            return;
           }
+          // Only a mouse can point at something without touching it.
+          if (e.pointerType !== 'mouse' || motion.current) return;
           const u = under(px, py);
           const { cell, s, hit, region } = u;
           e.currentTarget.style.cursor = s || hit || region !== null ? 'pointer' : 'grab';
-          pointer.current = { x: px, y: py };
+          pointer.current = { x: px, y: py, touch: false };
           showTip(px, py, u);
           if (style === 'atlas' && region !== hoverRegion) setHoverRegion(region);
           onHover(cell, s, region);
         }}
         onPointerUp={(e) => {
-          const d = drag.current;
-          drag.current = null;
-          if (!d || d.moved) return;
-          const [px, py] = local(e);
-          const { cell, s, hit, region } = under(px, py);
-          const owner = cell === null ? -1 : api.territoryAt(year)[cell]!;
-          if (s) onPick('town', s.id);
-          else if (hit) onPick(hit.kind, hit.id);
-          // On the political map the land stands for its realm.
-          else if (style === 'political' && owner >= 0) onPick('realm', owner);
-          else onPick('region', region);
+          e.currentTarget.style.cursor = 'grab';
+          gestures.current!.up(e.pointerId, e.timeStamp);
         }}
-        onPointerLeave={() => {
+        onPointerCancel={() => gestures.current!.cancel()}
+        onContextMenu={(e) => {
+          // Holding a finger down asks what something is, not for the browser's menu.
+          if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') e.preventDefault();
+        }}
+        onPointerLeave={(e) => {
+          // A finger leaves when it lifts; its label stays until the next touch.
+          if (e.pointerType !== 'mouse') return;
           setHoverRegion(null);
           pointer.current = null;
           setTip(null);
           onHover(null, null, null);
-        }}
-        onDoubleClick={(e) => {
-          const [px, py] = local(e);
-          zoomAt(px, py, e.shiftKey ? 0.5 : 2);
         }}
       />
       {tip && (
@@ -329,17 +487,17 @@ export function MapView(props: Props) {
         </div>
       )}
       <div className="zoom">
-        <button title="Zoom in" onClick={() => zoomAt(size.w / 2, size.h / 2, 1.6)}>
+        <button title="Zoom in" onClick={() => zoomStep(size.w / 2, size.h / 2, 1.6)}>
           +
         </button>
-        <button title="Zoom out" onClick={() => zoomAt(size.w / 2, size.h / 2, 1 / 1.6)}>
+        <button title="Zoom out" onClick={() => zoomStep(size.w / 2, size.h / 2, 1 / 1.6)}>
           −
         </button>
         <button
           title="Whole map"
           onClick={() => {
-            view.current = fit.current;
-            setTick((t) => t + 1);
+            stop();
+            if (fit.current) go(fit.current);
           }}
         >
           ⤢

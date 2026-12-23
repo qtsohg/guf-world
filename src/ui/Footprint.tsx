@@ -89,6 +89,9 @@ export function Footprint({ api, last, onClose }: { api: WorldApi; last: Made; o
           ))}
         </tbody>
       </table>
+      <p className="hint">
+        Made by version {api.version} of the world generator. That number goes up only when the same seed would give another world; the one in the bar goes up with every update of the app.
+      </p>
     </div>
   );
 }

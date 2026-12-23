@@ -445,7 +445,7 @@ M2 took the "paint on canvas, click on cells" route from the style-tile review: 
 | Realm tint and borders, roads, routes, battlefields, places, labels | Redrawn per year over the cached base | Only these change while scrubbing |
 | Paper | Grain pattern, a few stains, darker edges | |
 
-The base layer is cached as a bitmap per view; during a pan or zoom that bitmap is moved and scaled, and redrawn sharp once the gesture rests.
+The whole drawing, with a margin around the screen, is kept as a bitmap; during a pan or zoom that bitmap is moved and scaled, and redrawn sharp once the gesture rests.
 
 - **Level of detail:** small labels, minor roads and small regions appear only when zoomed in.
 - **Scrubbing:** only borders, roads, places and scars change between years, so scrubbing stays fast.
@@ -461,7 +461,7 @@ The base layer is cached as a bitmap per view; during a pan or zoom that bitmap 
 | Area | Behaviour |
 |---|---|
 | Top bar | New world (seed, size, land share, latitude range, history length, race sliders/preset), **Re-roll history** (same land), Style, Export, Search |
-| Map | Pan and zoom; hover for names; click a settlement, realm, region (forest, range, desert, sea), ruin, battle or lair |
+| Map | Pan and zoom, by mouse or with the finger gestures of a map app; hover (or hold) for names; click a settlement, realm, region (forest, range, desert, sea), ruin, battle or lair |
 | Year panel | Era name plus the key events of the chosen year; clicking one flies the map to it and highlights who was involved |
 | Detail panel | City page (as above), or realm, figure, beast or artifact pages, all cross-linked |
 | Timeline | Era bands, event spikes sized by importance, draggable playhead, play button, jump to "now" |
@@ -716,6 +716,13 @@ The history step now scores each site once per people and reuses its search tabl
 ### M6: Polish (M)
 
 Storybook, Illustrated and Relief styles, Legends browser, history playback animation, performance work, a phone-friendly layout.
+
+**Built so far (23 Dec 2026): the map moves like a map app** (`src/ui/gestures.ts`).
+
+- **Gestures:** drag with a glide on letting go, pinch around the fingers, double tap to zoom in, two-finger tap to zoom out, double tap and slide to zoom with one thumb, tap to open, hold to read a name. A tap waits a quarter of a second to be sure it is not a double tap; a mouse click opens at once. No turning or tilting: every name on the map is laid out for north up.
+- **Smoothness:** the map is drawn in full only at rest, with a margin around the screen. While it moves, that drawing is moved and scaled over a blurred picture of the whole map, so nothing is ever blank.
+- **Detail** goes by what the screen has room for: on a phone the whole map shows only seats and cities, and the rest appears as you come closer.
+- **Two versions:** the header shows the app version (`package.json`), raised by every pull request. The generator version is on the "Size and speed" panel.
 
 ### M7: DM co-pilot (L, later)
 

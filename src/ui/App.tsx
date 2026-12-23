@@ -170,7 +170,7 @@ export function App() {
         if (target.key && isFileKey(target.key) && key !== target.key)
           setNotice('This link is to a world that came from a file, and it is not in this browser. This is the world its settings make. Ask for the world file to see the other.');
         else if (target.version && a.version !== target.version)
-          setNotice(`This link was made with version ${target.version} of Guf-world and this is version ${a.version}, so the history may have turned out differently. A world file always opens as it was.`);
+          setNotice(`This link was made with version ${target.version} of the world generator, which is now at ${a.version}, so the history may have turned out differently. A world file always opens as it was.`);
         setYear((y) => (y < 0 || y >= a.years ? a.years - 1 : y));
         setTownRaw((t) => (t !== null && t < a.summary().settlements ? t : null));
         setRegionRaw((r) => (r !== null && r < a.regions().length ? r : null));
@@ -440,7 +440,7 @@ export function App() {
                   {inTime(made.totalMs)} · {inMB(api.summary().memory.map + api.summary().memory.records)}
                 </button>
               )}
-          {api && <span className="version">v{api.version}</span>}
+          <span className="version" title="Goes up with every update of the app">v{__APP_VERSION__}</span>
         </div>
       </header>
 

@@ -8,6 +8,7 @@ Read `docs/DESIGN.md` before changing anything. These rules come from it.
 - **Determinism.** Use the seeded RNG sub-streams (`rng.fork('stage-or-system', year?)`), never `Math.random()`. Same seed + settings + generator version must give the same world.
 - **Stable seams.** Stages read and write plain typed arrays on cells. Don't reach into another stage's internals.
 - **Every claim links to an event.** Text on city, realm and figure pages is generated from recorded events and their facts; don't invent text that has no event behind it.
+- **Two versions.** Every pull request raises `version` in `package.json` (shown in the header): the middle number for something new, the last for a fix. `GENERATOR_VERSION` goes up only when the same seed would give another world; saved worlds and share links depend on it.
 - **Check the chronicle.** After changing the history sim, run `worldgen chronicle` on a few seeds and read it.
 - **Golden seeds.** If a golden-seed test fails, decide whether the change was intended before refreshing the goldens.
 - **One world API.** UI, CLI, exports (and later the AI) read the world only through `src/gen/api`. Don't reach into raw tables from the UI.
