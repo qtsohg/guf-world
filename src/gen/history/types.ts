@@ -123,8 +123,10 @@ export interface Settlement {
   owners: { year: number; realm: number; event: number }[];
   /** Year it was razed, if it was. */
   ruined: number | null;
-  /** Population sampled every POP_STEP years from `founded`, rounded. */
+  /** People in the settlement itself, sampled every POP_STEP years from `founded`, rounded. */
   population: number[];
+  /** People in the country round it, sampled alike. Missing in worlds saved before version 0.10. */
+  countryside?: number[];
   /** The faith of its temple over time; empty until it has one. */
   temple: { year: number; faith: number; event: number }[];
 }

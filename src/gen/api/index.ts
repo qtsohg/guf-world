@@ -2,7 +2,7 @@ export { Biome } from '../biomes/biomes';
 export { RegionKind } from '../regions/regions';
 import { BIOME_INFO, Biome as BiomeId, type Biome } from '../biomes/biomes';
 import { REGION_KIND_NAMES, RegionKind as RegionKindId, type RegionKind } from '../regions/regions';
-import { TIER_NAMES, tierOf } from '../history/sim';
+import { TIER_NAMES, tierOf, type TierName } from '../history/sizes';
 import { POP_STEP, type EventType, type HistEvent, type Settlement } from '../history/types';
 import { storyteller, type Tale, type TaleLine } from '../lore/tales';
 import { tavern, type HookKind } from '../lore/tavern';
@@ -377,7 +377,12 @@ export interface RealmPage {
   /** The realm it broke away from, with the civil war. */
   parent: { realm: RealmInfo; event: EventView } | null;
   towns: number;
+  /** How many settlements it has of each size, biggest first. */
+  tiers: { tier: TierName; count: number }[];
+  /** Everyone in the realm, in its settlements and in the country round them. */
   population: number;
+  /** How many of them live in the country; null in a world saved before they were counted. */
+  countryside: number | null;
   wars: { enemy: RealmInfo; since: number; event: EventView }[];
   allies: { realm: RealmInfo; event: EventView }[];
   /** The biggest moments in its story up to the year. */
@@ -394,8 +399,11 @@ export interface SettlementState {
   cell: number;
   realm: number;
   race: RaceId;
+  /** People in the settlement itself. */
   population: number;
-  tier: 'village' | 'town' | 'city' | 'ruin';
+  /** People on the farms and in the villages round it; null in a world saved before they were counted. */
+  countryside: number | null;
+  tier: TierName | 'ruin';
   /** Seat of a realm in this year. */
   capital: boolean;
   /** On the sea coast. */
@@ -590,13 +598,15 @@ export function worldApi(world: World): WorldApi {
     return realm;
   };
 
-  const popAt = (s: Settlement, year: number) => {
-    // Founded after the last census: use the founders' number from the founding event.
-    if (!s.population.length) return Number(h.events[s.foundingEvent]!.facts.pop ?? 0);
+  /** What a census counted for the year; null if there has been none yet. */
+  const censusAt = (s: Settlement, counted: number[], year: number) => {
+    if (!counted.length) return null;
     const first = Math.ceil(s.founded / POP_STEP) * POP_STEP;
     const i = Math.floor((year - first) / POP_STEP);
-    return s.population[Math.max(0, Math.min(s.population.length - 1, i))]!;
+    return counted[Math.max(0, Math.min(counted.length - 1, i))]!;
   };
+  // Founded after the last census: use the founders' number from the founding event.
+  const popAt = (s: Settlement, year: number) => censusAt(s, s.population, year) ?? Number(h.events[s.foundingEvent]!.facts.pop ?? 0);
 
   const coastal = (c: number) => {
     for (let k = m.nbrOffset[c]!; k < m.nbrOffset[c + 1]!; k++) if (world.biome[m.nbrIndex[k]!] === BiomeId.Ocean) return true;
@@ -616,7 +626,8 @@ export function worldApi(world: World): WorldApi {
       realm,
       race: raceOf(s),
       population,
-      tier: ruined ? 'ruin' : TIER_NAMES[tierOf(population)],
+      countryside: !s.countryside ? null : ruined ? 0 : (censusAt(s, s.countryside, year) ?? 0),
+      tier: ruined ? 'ruin' : TIER_NAMES[tierOf(population)]!,
       capital: !ruined && capitalAt(realm, year)?.settlement === s.id && (r.fell === null || r.fell > year),
       port: coastal(s.cell),
     };
@@ -1122,7 +1133,9 @@ export function worldApi(world: World): WorldApi {
         rulers,
         parent: r.parent >= 0 && parentEv ? { realm: realmInfo(r.parent), event: view(parentEv) } : null,
         towns: states.length,
-        population: states.reduce((a, s) => a + s.population, 0),
+        tiers: [...TIER_NAMES].reverse().map((tier) => ({ tier, count: states.filter((s) => s.tier === tier).length })).filter((x) => x.count > 0),
+        population: states.reduce((a, s) => a + s.population + (s.countryside ?? 0), 0),
+        countryside: states.some((s) => s.countryside === null) ? null : states.reduce((a, s) => a + s.countryside!, 0),
         wars: warsNow,
         allies,
         faith: (() => {

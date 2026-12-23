@@ -3,6 +3,7 @@ import { RegionKind, type SettlementState, type WorldApi } from '../gen/api';
 import { INK, PAPER, hexA, screenTransform, strokePx, worldTransform } from './atlas';
 import { chainSegments, geometry, smoothLine } from './geometry';
 import { realmColour } from './palette';
+import { isCity, isSmall } from './tiers';
 import type { View } from './view';
 
 /**
@@ -453,7 +454,7 @@ export function drawAtlasYear(
   // Seen from afar, on a phone, only the places that matter: the rest appear as you come closer.
   // Asking for every name asks for every place, too.
   const far = overlay.zoom < 0.6 && (overlay.screen?.w ?? cssW) < 600 && show.towns !== 'all';
-  const shown = order.filter((s) => (s.capital || s.tier === 'city' ? true : far ? false : s.tier === 'ruin' ? show.ruins : s.tier !== 'village' || showVillages));
+  const shown = order.filter((s) => (s.capital || isCity(s) ? true : far ? false : s.tier === 'ruin' ? show.ruins : !isSmall(s) || showVillages));
   for (const s of shown) {
     const [x, y] = at(s.cell);
     if (!visible(x, y)) continue;
@@ -561,7 +562,7 @@ export function drawAtlasYear(
     hits.push({ kind: 'town', id: s.id, ...taken[taken.length - 1]! });
   };
   for (const s of shown) {
-    if (!s.capital && s.tier !== 'city') continue;
+    if (!s.capital && !isCity(s)) continue;
     const [x, y] = at(s.cell);
     taken.push({ x0: x - 6, y0: y - 6, x1: x + 6, y1: y + 6 });
   }
@@ -682,27 +683,29 @@ export function drawAtlasYear(
   // Settlement symbols are obstacles for every label from here on.
   // With every name asked for, names may run over the smaller ones.
   for (const s of shown) {
-    if (show.towns === 'all' && !s.capital && s.tier !== 'city') continue;
+    if (show.towns === 'all' && !s.capital && !isCity(s)) continue;
     const [x, y] = at(s.cell);
-    const r = s.tier === 'village' ? 2 : 6;
+    const r = isSmall(s) ? 2 : s.tier === 'metropolis' && !s.capital ? 10 : 6;
     taken.push({ x0: x - r, y0: y - r, x1: x + r, y1: y + r });
   }
 
   // Settlement names: capitals and cities first.
-  const rank = (s: SettlementState) => (s.capital ? 4 : s.tier === 'city' ? 3 : s.tier === 'town' ? 2 : s.tier === 'ruin' ? 1 : 0);
+  const rank = (s: SettlementState) => (s.capital ? 5 : s.tier === 'metropolis' ? 4 : s.tier === 'city' ? 3 : s.tier === 'town' ? 2 : s.tier === 'ruin' ? 1 : 0);
   const minRank = show.towns === 'all' ? 0 : overlay.zoom >= 3 ? 0 : overlay.zoom >= 1.4 ? 1 : 3;
   const named = (show.towns === 'none' ? [] : shown).filter((s) => rank(s) >= minRank).sort((a, b) => rank(b) - rank(a) || b.population - a.population || a.id - b.id);
   for (const s of named) {
     if (s.capital) continue;
     const font =
-      s.tier === 'city'
-        ? `bold 12px ${serif}`
-        : s.tier === 'ruin'
-          ? `italic 10.5px ${serif}`
-          : s.tier === 'town'
-            ? `12px ${serif}`
-            : `10px ${serif}`;
-    placeName(s, font, s.tier === 'ruin' ? '#5a5248' : INK, s.tier === 'city' ? 9 : 7);
+      s.tier === 'metropolis'
+        ? `bold 13px ${serif}`
+        : s.tier === 'city'
+          ? `bold 12px ${serif}`
+          : s.tier === 'ruin'
+            ? `italic 10.5px ${serif}`
+            : s.tier === 'town'
+              ? `12px ${serif}`
+              : `10px ${serif}`;
+    placeName(s, font, s.tier === 'ruin' ? '#5a5248' : INK, s.tier === 'metropolis' ? 13 : s.tier === 'city' ? 9 : 7);
   }
 
   for (const r of regionNames) if (r.lengthKm * view.scale >= 55 && r.lengthKm * view.scale < 150) regionLabel(r);
@@ -798,6 +801,20 @@ function drawSymbol(ctx: CanvasRenderingContext2D, s: SettlementState, x: number
     ctx.stroke();
     return;
   }
+  if (s.tier === 'metropolis') {
+    // A city's own symbol, larger, in a second ring.
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(x, y, 9.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1.15, 1.15);
+    drawSymbol(ctx, { ...s, tier: 'city' }, 0, 0, zoom);
+    ctx.restore();
+    return;
+  }
   if (dwarf && s.tier === 'city') {
     // Dwarf hold: a square with a gate.
     const r = 5.5;
@@ -849,7 +866,7 @@ function drawSymbol(ctx: CanvasRenderingContext2D, s: SettlementState, x: number
   ctx.fillStyle = INK;
   ctx.beginPath();
   if (dwarf && s.tier === 'town') ctx.rect(x - 2.4, y - 2.4, 4.8, 4.8);
-  else ctx.arc(x, y, s.tier === 'town' ? 3 : 1.7, 0, Math.PI * 2);
+  else ctx.arc(x, y, s.tier === 'town' ? 3 : s.tier === 'village' ? 1.7 : 1.2, 0, Math.PI * 2);
   ctx.fill();
 }
 

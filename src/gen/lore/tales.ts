@@ -627,7 +627,7 @@ export function storyteller(world: World) {
       const peoples = [...new Set(arrivals.map((e) => fact(e, 'race')))].map((r) => RACES[r as keyof typeof RACES].plural);
       t.say(`History begins with ${count(arrivals.length, 'band')} of settlers: ${listed(peoples)}`, ...arrivals.map((e) => e.id));
       const founded = of('settlement.founded');
-      if (founded.length > arrivals.length) t.say(`By the year ${E.to} they had founded ${founded.length.toLocaleString('en-GB')} settlements between them`, ...founded.map((e) => e.id));
+      if (founded.length > arrivals.length) t.say(`By the year ${founded.at(-1)!.year} they had founded ${founded.length.toLocaleString('en-GB')} settlements between them`, ...founded.map((e) => e.id));
     } else {
       const e = ev(E.event);
       t.say(`The age opened in ${e.year}. ${describeEvent(e)}`, e.id);

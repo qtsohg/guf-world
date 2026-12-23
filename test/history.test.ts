@@ -135,8 +135,10 @@ describe('fixes from review', () => {
   });
 
   it('map snapshots are taken after the year’s conquests', () => {
-    for (const e of world.history.events) {
-      if (e.type !== 'settlement.conquered' || !world.history.territory.years.includes(e.year)) continue;
+    // A town can change hands twice in a year: the last taker holds it on the map.
+    const last = new Map(world.history.events.filter((e) => e.type === 'settlement.conquered').map((e) => [`${e.year} ${e.place!.settlement}`, e]));
+    for (const e of last.values()) {
+      if (!world.history.territory.years.includes(e.year)) continue;
       const attacker = e.actors.find((a) => a.role === 'attacker')!.ref.id;
       expect(api.territoryAt(e.year)[e.place!.cell]).toBe(attacker);
     }

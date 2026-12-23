@@ -1,4 +1,5 @@
 import type { SettlementState, WorldApi } from '../gen/api';
+import { isCity, isSmall } from './tiers';
 import { realmColour } from './palette';
 import { toScreen, type View } from './view';
 
@@ -11,7 +12,7 @@ export interface MapOverlay {
   focusCell: number | null;
 }
 
-const RADIUS = { village: 2.2, town: 3.6, city: 5.2, ruin: 3 } as const;
+const RADIUS = { hamlet: 1.6, village: 2.2, town: 3.6, city: 5.2, metropolis: 6.6, ruin: 3 } as const;
 
 /** Settlement symbols and labels; returns what was drawn so the UI can hit-test it. */
 export function drawSettlements(
@@ -37,11 +38,12 @@ export function drawSettlements(
       ctx.stroke();
       continue;
     }
-    ctx.fillStyle = s.tier === 'village' ? realmColour(api, s.realm) : '#f6efdc';
-    ctx.strokeStyle = s.tier === 'village' ? 'rgba(30,20,10,0.6)' : realmColour(api, s.realm);
-    ctx.lineWidth = s.tier === 'village' ? 0.6 : 2;
+    const small = isSmall(s);
+    ctx.fillStyle = small ? realmColour(api, s.realm) : '#f6efdc';
+    ctx.strokeStyle = small ? 'rgba(30,20,10,0.6)' : realmColour(api, s.realm);
+    ctx.lineWidth = small ? 0.6 : 2;
     ctx.beginPath();
-    if (capitals.has(s.id) && s.tier !== 'village') {
+    if (capitals.has(s.id) && !small) {
       // Capitals: a square, like an atlas.
       ctx.rect(x - r, y - r, 2 * r, 2 * r);
     } else {
@@ -55,9 +57,9 @@ export function drawSettlements(
   ctx.textBaseline = 'middle';
   const taken: [number, number, number, number][] = [];
   for (const s of [...order].reverse()) {
-    if (s.tier === 'village') continue;
+    if (isSmall(s)) continue;
     const [x, y] = toScreen(view, ...api.cellCenter(s.cell));
-    ctx.font = s.tier === 'city' ? 'bold 12px Georgia, serif' : s.tier === 'ruin' ? 'italic 10px Georgia, serif' : '11px Georgia, serif';
+    ctx.font = isCity(s) ? 'bold 12px Georgia, serif' : s.tier === 'ruin' ? 'italic 10px Georgia, serif' : '11px Georgia, serif';
     const w = ctx.measureText(s.name).width;
     const box: [number, number, number, number] = [x + 7, y - 7, x + 7 + w, y + 7];
     if (taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue;
