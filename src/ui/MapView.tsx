@@ -5,6 +5,8 @@ import { drawAtlasYear, drawFurniture, washForPolitical, type AtlasDrawn, type M
 import { drawDebug, type DebugLayer } from '../render/debug';
 import { drawSettlements } from '../render/flatMap';
 import { detail, fitView, moveView, resizeView, toScreen, toWorld, type View } from '../render/view';
+import type { Film, Mark } from './film';
+import { drawMark, markMs } from './marks';
 import { Gestures, glideAt, glideOver, type GestureEvents } from './gestures';
 
 export type MapStyle = 'atlas' | 'political' | 'debug';
@@ -21,6 +23,8 @@ interface Props {
   selectedRealm: number | null;
   focusCell: number | null;
   show: MapShow;
+  film: Film;
+  playing: boolean;
   onPick: (kind: PickKind, id: number | null) => void;
   onHover: (cell: number | null, settlement: SettlementState | null, region: number | null) => void;
 }
@@ -60,6 +64,8 @@ interface Backdrop {
 /** How long a zoom step takes. */
 const STEP_MS = 220;
 const REST_MS = 160;
+/** How long one year takes to fade into the next while history plays. */
+const FADE_MS = 280;
 
 const same = (a: View, b: View) => a.scale === b.scale && a.offsetX === b.offsetX && a.offsetY === b.offsetY;
 const newCanvas = (w: number, h: number) => {
@@ -101,7 +107,7 @@ function describe(api: WorldApi, year: number, u: { cell: number | null; s: Sett
  * drawing is moved and scaled, which keeps up with a finger on any phone.
  */
 export function MapView(props: Props) {
-  const { api, year, style, debugLayer, selected, selectedRegion, selectedRealm, focusCell, show, onPick, onHover } = props;
+  const { api, year, style, debugLayer, selected, selectedRegion, selectedRealm, focusCell, show, film, playing, onPick, onHover } = props;
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene | null>(null);
@@ -109,7 +115,13 @@ export function MapView(props: Props) {
   const view = useRef<View | null>(null);
   const fit = useRef<View | null>(null);
   const drawn = useRef<AtlasDrawn>({ towns: [], hits: [] });
+  /** While history plays: the map as it was a year ago, fading out, and what is happening where. */
+  const before = useRef<{ map: HTMLCanvasElement; scene: Scene; from: number } | null>(null);
+  const marks = useRef<(Mark & { from: number })[]>([]);
   const settle = useRef<number | undefined>(undefined);
+  /** The year and the scene last drawn. */
+  const drawnYear = useRef(-1);
+  const drawnScene = useRef<Scene | null>(null);
   const placed = useRef<{ api: WorldApi; fit: View; view: View; w: number; h: number } | null>(null);
   /** A glide or a zoom step under way. */
   const motion = useRef(0);
@@ -190,8 +202,20 @@ export function MapView(props: Props) {
     };
     const b = backdrop.current;
     if (b && !same(v, s.live)) put(b.canvas, b.view, b.dpr);
+    const now = performance.now();
+    const old = before.current;
+    const fade = old?.scene === s ? (now - old.from) / FADE_MS : 1;
+    if (old && fade < 1) {
+      put(old.map, s.view, s.dpr);
+      ctx.globalAlpha = Math.max(0, fade);
+    }
     put(s.map, s.view, s.dpr);
+    ctx.globalAlpha = 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (const m of marks.current) {
+      const [x, y] = toScreen(v, ...s.api.cellCenter(m.cell));
+      if (x > -60 && y > -60 && x < s.w + 60 && y < s.h + 60) drawMark(ctx, x, y, m.kind, m.great, now - m.from);
+    }
     if (s.style !== 'debug') drawFurniture(ctx, s.api, v, s.w, s.h);
   }, []);
 
@@ -227,6 +251,15 @@ export function MapView(props: Props) {
       backdrop.current = { api, style, layer: debugLayer, view: whole, dpr: 1, canvas: img };
     }
 
+    const t0 = performance.now();
+    const fading = playing && drawnYear.current !== year && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (fading && before.current?.scene === s) {
+      // Swap the two drawings: the one on screen fades out while the new year goes on the other.
+      [before.current.map, s.map] = [s.map, before.current.map];
+    } else if (fading && drawnScene.current === s) {
+      before.current = { map: s.map, scene: s, from: 0 };
+      s.map = newCanvas(s.map.width, s.map.height);
+    }
     const ctx = s.map.getContext('2d')!;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, s.map.width, s.map.height);
@@ -255,10 +288,48 @@ export function MapView(props: Props) {
       c.style.width = `${size.w}px`;
       c.style.height = `${size.h}px`;
     }
+    if (before.current?.scene === s && fading) before.current.from = performance.now();
+    drawnYear.current = year;
+    drawnScene.current = s;
     paint();
+    if (playing) film.drew(performance.now() - t0, performance.now());
     // What lies under a resting pointer changes with the year and the view.
     if (pointer.current) showTip(pointer.current.x, pointer.current.y, under(pointer.current.x, pointer.current.y, pointer.current.touch));
-  }, [api, size, year, style, debugLayer, selected, selectedRegion, selectedRealm, show, focusCell, hoverRegion, rest, drawBase, paint]);
+  }, [api, size, year, style, debugLayer, selected, selectedRegion, selectedRealm, show, focusCell, hoverRegion, rest, film, playing, drawBase, paint]);
+
+  // While history plays the map is painted anew whenever something on it moves.
+  useEffect(() => {
+    if (!playing) return;
+    let id = 0;
+    let busy = false;
+    const next = () => {
+      const now = performance.now();
+      const fresh = film.takeMarks();
+      // The rings of a great event go with its caption.
+      if (!film.snapshot().scene || fresh.some((m) => m.great)) marks.current = marks.current.filter((m) => !m.great);
+      for (const m of fresh) marks.current.push({ ...m, from: now });
+      const v = view.current;
+      if (v && scene.current && fresh.some((m) => m.great)) {
+        const h = scene.current.h;
+        const ys = fresh.filter((m) => m.great).map((m) => toScreen(v, ...api.cellCenter(m.cell))[1]);
+        const near = (from: number, to: number) => ys.filter((y) => y >= from && y <= to).length;
+        film.place(near(0, h * 0.25) > near(h * 0.75, h));
+      }
+      marks.current = marks.current.filter((m) => now - m.from < markMs(m.great));
+      const moving = marks.current.length > 0 || (before.current !== null && now - before.current.from < FADE_MS);
+      // Once more when it is over, to wipe the last of it.
+      if (moving || busy) paint();
+      busy = moving;
+      id = requestAnimationFrame(next);
+    };
+    next();
+    return () => {
+      cancelAnimationFrame(id);
+      marks.current = [];
+      before.current = null;
+      paint();
+    };
+  }, [playing, api, film, paint]);
 
   /** Moves the map now, and draws it afresh once it has rested. */
   const go = (v: View) => {

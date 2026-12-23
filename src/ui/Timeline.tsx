@@ -1,24 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
 import type { WorldApi } from '../gen/api';
+import { useFilmState } from './Screening';
 import { MOOD_COLOUR, capFirst } from './eras';
+import { SPEEDS, type Film } from './film';
 
 interface Props {
   api: WorldApi;
+  /** The year on the page. */
   year: number;
   onYear: (year: number) => void;
+  film: Film;
+  /** Start or stop playing through history. */
+  onPlay: () => void;
   /** The age whose page is open. */
   age: number | null;
   onAge: (id: number) => void;
-  /** Advance one year (playback). */
-  onStep: () => void;
 }
 
 /** Event spikes sized by importance, a draggable playhead, and a play button. */
-export function Timeline({ api, year, onYear, age, onAge, onStep }: Props) {
+export function Timeline({ api, year: pageYear, onYear, film, onPlay, age, onAge }: Props) {
+  const { playing, speed, year: filmYear } = useFilmState(film);
+  // The film counts every year, also those the map skips.
+  const year = playing ? filmYear : pageYear;
   const canvas = useRef<HTMLCanvasElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  const [playing, setPlaying] = useState(false);
   const [hoverAge, setHoverAge] = useState<number | null>(null);
   const dragging = useRef(false);
   const last = api.years - 1;
@@ -28,16 +34,6 @@ export function Timeline({ api, year, onYear, age, onAge, onStep }: Props) {
     ro.observe(wrap.current!);
     return () => ro.disconnect();
   }, []);
-
-  useEffect(() => {
-    if (!playing) return;
-    const id = setInterval(onStep, 80);
-    return () => clearInterval(id);
-  }, [playing, onStep]);
-
-  useEffect(() => {
-    if (playing && year >= last) setPlaying(false);
-  }, [playing, year, last]);
 
   const H = 80;
   const BAND = 14;
@@ -104,14 +100,7 @@ export function Timeline({ api, year, onYear, age, onAge, onStep }: Props) {
     for (let y = 0; y <= last; y += 50) {
       ctx.fillText(String(y), xOf(y) - 6, base + 4);
     }
-    // Playhead.
-    ctx.strokeStyle = '#c9302c';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(xOf(year), BAND + 3);
-    ctx.lineTo(xOf(year), base + 2);
-    ctx.stroke();
-  }, [api, width, year, last, age, hoverAge]);
+  }, [api, width, last, age, hoverAge]);
 
   const fromEvent = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -128,7 +117,7 @@ export function Timeline({ api, year, onYear, age, onAge, onStep }: Props) {
 
   return (
     <div className="timeline">
-      <button className="play" onClick={() => (year >= last ? (onYear(0), setPlaying(true)) : setPlaying(!playing))} title="Play history">
+      <button className="play" onClick={onPlay} title={playing ? 'Pause (space)' : 'Play history (space)'} aria-label={playing ? 'Pause' : 'Play history'}>
         {playing ? '❚❚' : '▶'}
       </button>
       <div className="year-readout">
@@ -143,13 +132,11 @@ export function Timeline({ api, year, onYear, age, onAge, onStep }: Props) {
           onPointerDown={(e) => {
             const era = ageAt(e);
             if (era) {
-              setPlaying(false);
               onAge(era.id);
               return;
             }
             dragging.current = true;
             e.currentTarget.setPointerCapture(e.pointerId);
-            setPlaying(false);
             fromEvent(e);
           }}
           onPointerMove={(e) => {
@@ -159,10 +146,17 @@ export function Timeline({ api, year, onYear, age, onAge, onStep }: Props) {
           onPointerLeave={() => setHoverAge(null)}
           onPointerUp={() => (dragging.current = false)}
         />
+        {width > 0 && <div className="playhead" style={{ transform: `translateX(${xOf(year) - 1}px)`, top: BAND + 3, height: H - 18 + 2 - BAND - 3 }} />}
       </div>
-      <button className="now" onClick={() => onYear(last)} title="Jump to the present">
-        Now
-      </button>
+      {playing ? (
+        <button className="now" onClick={() => film.setSpeed(SPEEDS[(SPEEDS.indexOf(speed as (typeof SPEEDS)[number]) + 1) % SPEEDS.length]!)} title="How fast history goes by">
+          {speed === 0.5 ? '½' : speed}×
+        </button>
+      ) : (
+        <button className="now" onClick={() => onYear(last)} title="Jump to the present">
+          Now
+        </button>
+      )}
     </div>
   );
 }

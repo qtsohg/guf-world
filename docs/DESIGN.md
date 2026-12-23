@@ -739,6 +739,13 @@ Storybook, Illustrated and Relief styles, Legends browser, history playback anim
 - **Detail** goes by what the screen has room for: on a phone the whole map shows only seats and cities, and the rest appears as you come closer.
 - **Two versions:** the header shows the app version (`package.json`), raised by every pull request. The generator version is on the "Size and speed" panel.
 
+**Then: history plays like a film** (`src/ui/film.ts`, no DOM; `Screening.tsx`).
+
+- **Scenes:** the film stops for the start of every age and for the biggest other events, with room between them (about one in twelve years, at most forty). The caption is the event's own recorded text; tapping it pauses and opens the event. The quiet years between go by quickly, so 300 years take about two minutes and 1,000 years a little over three, at normal speed (½×, 2× and 4× too).
+- **On the map:** each year fades into the next, and a ring spreads wherever something of note happens: red for war, dark for disaster, green for growth, gold for beasts, treasures and faiths. A war is marked at both seats.
+- **Pace:** the count runs through every year, but the map is drawn anew at most three times a second, and less often on a slow phone. No scene is ever skipped.
+- **Beside the map** stands the story so far, unless a town or realm page is open: then that page moves through the years. On a phone the map has the whole screen while history plays.
+
 ### M7: DM co-pilot (L, later)
 
 Ask questions with answers that cite events; tweak the story through interventions with a before/after view; the DM layer. See [section 12](#12-later-the-ai-co-pilot).

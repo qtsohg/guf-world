@@ -63,7 +63,9 @@ ul.plain li { margin: 0.2rem 0; }
 .chip { font-size: 0.75rem; padding: 0.05rem 0.45rem; border: 1px solid #b9a679; border-radius: 99px; background: #f7f0de; }
 .spark { display: block; margin-top: 0.4rem; }
 .timeline { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0.8rem; background: #e6dbc1; border-top: 1px solid #c8b891; }
-.timeline-canvas { flex: 1; min-width: 0; }
+.timeline-canvas { flex: 1; min-width: 0; position: relative; }
+.playhead { position: absolute; left: 0; width: 2px; background: #c9302c; pointer-events: none; }
+.timeline .now { min-width: 3rem; }
 .timeline-canvas canvas { display: block; cursor: ew-resize; }
 .year-readout { display: flex; flex-direction: column; align-items: center; min-width: 3.2rem; line-height: 1.1; }
 .year-readout span { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
@@ -87,6 +89,22 @@ ul.plain li { margin: 0.2rem 0; }
   border: 1px solid #806a48; border-radius: 3px; background: rgba(243,233,210,0.9); color: var(--ink);
 }
 .zoom button:hover { background: #dcbf85; }
+
+/* While history plays: the plate with the year, the age and the great event. */
+.caption {
+  position: absolute; z-index: 3; top: 1.2rem; bottom: 4rem; left: 50%; transform: translateX(-50%); width: min(34rem, calc(100% - 13rem));
+  display: flex; flex-direction: column; align-items: center; text-align: center; pointer-events: none;
+}
+.caption .when { margin: 0; padding: 0.15rem 1rem; background: rgba(47, 38, 24, 0.9); color: #d8c9a4; border-radius: 3px; font-style: italic; }
+.caption .when strong { font-size: 1.5rem; font-weight: normal; font-style: normal; color: #f3e9d2; margin-right: 0.4rem; font-variant-numeric: lining-nums tabular-nums; }
+.caption .what {
+  font: inherit; font-size: 1.05rem; line-height: 1.4; margin-top: 0.35rem; padding: 0.55rem 1rem; pointer-events: auto; cursor: pointer; color: var(--ink);
+  background: rgba(246, 239, 223, 0.96); border: 1px solid #806a48; border-radius: 4px; box-shadow: 0 3px 14px rgba(40, 28, 10, 0.3); animation: caption-in 0.25s ease-out;
+}
+.caption .what em { display: block; font-size: 0.8rem; color: var(--accent); }
+.caption .what.low { margin-top: auto; }
+@keyframes caption-in { from { opacity: 0; transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .caption .what { animation: none; } }
 
 /* History page (M4). */
 .map { position: relative; }
@@ -286,4 +304,17 @@ ul.things li.lost .known { color: #8a5a10; font-style: italic; }
   .book-head { flex-wrap: wrap; gap: 0.5rem; }
   .book-search { margin-left: 0; flex: 1 1 10rem; width: auto; min-width: 0; }
   .setup, .footprint { position: fixed; top: 0.5rem; left: 0.5rem; right: 0.5rem; width: auto; max-width: none; max-height: calc(100dvh - 1rem); }
+}
+
+/* On a phone, upright or on its side, history plays on the whole screen; the rest comes back with the pause. */
+@media (max-width: 52rem), (max-height: 32rem) {
+  .playing .bar, .playing .notice, .playing .side, .playing .info, .playing .map-key { display: none; }
+  .playing .body { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  .caption { top: 0.8rem; left: 3.8rem; right: 0.8rem; width: auto; transform: none; }
+  .caption .what { font-size: 0.95rem; padding: 0.45rem 0.7rem; }
+}
+/* On its side there is room beside the map, and none to spare above or below it. */
+@media (max-height: 32rem) and (orientation: landscape) {
+  .caption { left: auto; width: 15.5rem; bottom: 0.8rem; }
+  .caption .what.low { margin-top: 0.35rem; }
 }
