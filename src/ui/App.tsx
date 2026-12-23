@@ -11,6 +11,7 @@ import { MapKey } from './MapKey';
 import { MapView, type MapStyle, type PickKind } from './MapView';
 import { HistoryBook, type BookTab } from './HistoryBook';
 import { ArtifactPanel, BeastPanel, EraPanel, EventPanel, FigurePanel, Nav, RealmPanel, RegionPanel, TownPanel, YearPanel } from './Panels';
+import { Caption, StoryPanel, useFilm } from './Screening';
 import { Timeline } from './Timeline';
 import { Footprint, type Made } from './Footprint';
 import { Library } from './Library';
@@ -69,7 +70,16 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState<Made | null>(null);
   const [footprint, setFootprint] = useState(false);
-  const [year, setYear] = useState<number>(initial.year ?? -1);
+  const [year, showYear] = useState<number>(initial.year ?? -1);
+  const { film, playing } = useFilm(api, showYear);
+  /** Going to a year by hand ends the film. */
+  const setYear = useCallback(
+    (next: number | ((y: number) => number)) => {
+      film?.pause();
+      showYear(next);
+    },
+    [film],
+  );
   const [town, setTownRaw] = useState<number | null>(initial.town);
   const [region, setRegionRaw] = useState<number | null>(initial.region);
   const [realm, setRealmRaw] = useState<number | null>(initial.realm);
@@ -112,10 +122,12 @@ export function App() {
   }, [closePages]);
   const opener = useCallback(
     (set: (id: number | null) => void) => (id: number | null) => {
+      // Whoever opens a page wants to read it.
+      if (id !== null) film?.pause();
       closePages();
       set(id);
     },
-    [closePages],
+    [closePages, film],
   );
   const setTown = useMemo(() => opener(setTownRaw), [opener]);
   const setRegion = useMemo(() => opener(setRegionRaw), [opener]);
@@ -171,7 +183,7 @@ export function App() {
           setNotice('This link is to a world that came from a file, and it is not in this browser. This is the world its settings make. Ask for the world file to see the other.');
         else if (target.version && a.version !== target.version)
           setNotice(`This link was made with version ${target.version} of the world generator, which is now at ${a.version}, so the history may have turned out differently. A world file always opens as it was.`);
-        setYear((y) => (y < 0 || y >= a.years ? a.years - 1 : y));
+        showYear((y) => (y < 0 || y >= a.years ? a.years - 1 : y));
         setTownRaw((t) => (t !== null && t < a.summary().settlements ? t : null));
         setRegionRaw((r) => (r !== null && r < a.regions().length ? r : null));
         setRealmRaw((r) => (r !== null && r < a.realms().length ? r : null));
@@ -206,7 +218,7 @@ export function App() {
       setYear(-1);
       setTarget({ settings: s, version, key, ...(opened ? { opened } : {}) });
     },
-    [closeAll],
+    [closeAll, setYear],
   );
   const openFile = useCallback(
     async (file: File) => {
@@ -226,12 +238,13 @@ export function App() {
 
   // Keep the URL shareable.
   useEffect(() => {
-    if (!api) return;
+    // Browsers allow only so many changes of the address in a while; a film makes too many.
+    if (!api || playing) return;
     const version = busy ? (target.version ?? GENERATOR_VERSION) : api.version;
     const key = busy ? (target.key ?? '') : shownKey;
     const hash = hashFromState({ settings, version, file: isFileKey(key) ? key : null, year, town, region, realm, figure, beast, artifact, event, age, book, style, layer: debugLayer });
     if (location.hash !== hash) history.replaceState(null, '', hash);
-  }, [api, shownKey, busy, target, settings, year, town, region, realm, figure, beast, artifact, event, age, book, style, debugLayer]);
+  }, [api, playing, shownKey, busy, target, settings, year, town, region, realm, figure, beast, artifact, event, age, book, style, debugLayer]);
 
   // Follow share links and hand-edited hashes.
   useEffect(() => {
@@ -258,7 +271,7 @@ export function App() {
     };
     addEventListener('hashchange', onHash);
     return () => removeEventListener('hashchange', onHash);
-  }, []);
+  }, [setYear]);
 
   const applySeed = useCallback((seed: string) => {
     const trimmed = seed.trim() || '42';
@@ -266,11 +279,26 @@ export function App() {
     closeAll();
     setYear(-1);
     setSettings((s) => ({ ...s, seed: trimmed, historySeed: '' }));
-  }, [closeAll, setSettings]);
+  }, [closeAll, setSettings, setYear]);
 
-  const step = useCallback(() => setYear((y) => (api ? Math.min(api.years - 1, y + 1) : y)), [api]);
+  const shownYear = api ? Math.max(0, Math.min(api.years - 1, year)) : 0;
+  const togglePlay = useCallback(() => {
+    if (!film) return;
+    if (film.snapshot().playing) return film.pause();
+    // The book lies over the map, and these pages stay the same whatever the year:
+    // the story so far takes their place. Towns, realms and regions move with the years.
+    setBook(false);
+    setFigureRaw(null);
+    setBeastRaw(null);
+    setArtifactRaw(null);
+    setEventRaw(null);
+    setAgeRaw(null);
+    film.play(shownYear, performance.now());
+  }, [film, shownYear]);
 
-  // Arrow keys step through the years.
+  /** Whether the last click was in something to read. */
+  const reading = useRef(false);
+  // Arrow keys step through the years, and space plays them.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!api) return;
@@ -278,14 +306,25 @@ export function App() {
       // Leave the arrows to boxes that use them; a ticked checkbox in the map key does not.
       const el = e.target as HTMLElement;
       if (el.tagName === 'SELECT' || (el instanceof HTMLInputElement && el.type !== 'checkbox')) return;
+      // Space also scrolls what was last clicked in, so it starts nothing while someone reads.
+      if (e.key === ' ' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !/^(BUTTON|INPUT|A)$/.test(el.tagName) && (playing || !reading.current)) {
+        e.preventDefault();
+        togglePlay();
+      }
       if (e.key === 'ArrowRight') setYear((y) => Math.min(api.years - 1, y + (e.shiftKey ? 10 : 1)));
       if (e.key === 'ArrowLeft') setYear((y) => Math.max(0, y - (e.shiftKey ? 10 : 1)));
     };
+    const onDown = (e: PointerEvent) => {
+      reading.current = e.target instanceof Element && e.target.closest('.side, .book, .setup, .library, .footprint') !== null;
+    };
     addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
-  }, [api, closeAll]);
+    addEventListener('pointerdown', onDown);
+    return () => {
+      removeEventListener('keydown', onKey);
+      removeEventListener('pointerdown', onDown);
+    };
+  }, [api, closeAll, playing, setYear, togglePlay]);
 
-  const shownYear = api ? Math.max(0, Math.min(api.years - 1, year)) : 0;
   // Ids can come from a hand-edited link or a previous world: only open pages that exist.
   const validId = (id: number | null, count: number): id is number => id !== null && Number.isInteger(id) && id >= 0 && id < count;
   const page = api && validId(town, api.summary().settlements) ? api.settlementPage(town, shownYear) : null;
@@ -299,7 +338,7 @@ export function App() {
   const eraPage = api && validId(age, api.summary().eras) ? api.eraPage(age) : null;
 
   return (
-    <div className="app">
+    <div className={`app${playing ? ' playing' : ''}`}>
       <header className="bar">
         <h1>Guf-world</h1>
         <form
@@ -375,7 +414,10 @@ export function App() {
             }}
           />
         )}
-        <button className={`book-button${book ? ' on' : ''}`} onClick={() => setBook((b) => !b)} disabled={!api}>
+        <button className={`book-button${book ? ' on' : ''}`} onClick={() => {
+            film?.pause();
+            setBook((b) => !b);
+          }} disabled={!api}>
           History
         </button>
         <button
@@ -466,10 +508,13 @@ export function App() {
               selectedRealm={realmPage?.exists ? realm : null}
               focusCell={focusCell}
               show={show}
+              film={film!}
+              playing={playing}
               onPick={pick}
               onHover={(cell, t, r) => setHover({ cell, town: t, region: r })}
             />
           )}
+          {api && film && <Caption api={api} film={film} onEvent={setEvent} />}
           {api && !book && style !== 'debug' && <MapKey show={show} onShow={setShow} />}
           {api && book && (
             <Nav.Provider value={nav}>
@@ -519,6 +564,8 @@ export function App() {
                 onTown={setTown}
                 onFocus={setFocusCell}
               />
+            ) : playing ? (
+              <StoryPanel film={film!} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
             ) : (
               <YearPanel api={api} year={shownYear} onYear={setYear} onTown={setTown} onFocus={setFocusCell} />
             ))}
@@ -526,7 +573,7 @@ export function App() {
         </aside>
       </main>
 
-      {api && <Timeline api={api} year={shownYear} onYear={setYear} age={eraPage ? age : null} onAge={setAge} onStep={step} />}
+      {api && film && <Timeline api={api} year={shownYear} onYear={setYear} film={film} onPlay={togglePlay} age={eraPage ? age : null} onAge={setAge} />}
 
       <footer className="info">{api && <HoverInfo api={api} year={shownYear} cell={hover.cell} town={hover.town} region={hover.region} />}</footer>
     </div>
