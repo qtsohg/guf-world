@@ -276,7 +276,7 @@ export function MapView(props: Props) {
         ctx,
         api,
         s.view,
-        { year, selected, focusCell, hoverRegion: political ? null : hoverRegion, selectedRegion, selectedRealm, zoom, political, show, screen: { x: s.pad, y: s.pad, w: size.w, h: size.h } },
+        { year, selected, focusCell, hoverRegion: political ? null : hoverRegion, selectedRegion, selectedRealm, zoom, political, show, buttons: matchMedia('(pointer: coarse)').matches ? 56 : 130, screen: { x: s.pad, y: s.pad, w: size.w, h: size.h } },
         s.map.width / dpr,
         s.map.height / dpr,
         dpr,

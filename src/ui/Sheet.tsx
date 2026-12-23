@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
-import { settle, stopsFor, type Rest } from './sheet';
+import { settle, stopsFor, type Rest } from './rests';
 
 /** The same question as the media queries in app.css. */
 const SMALL = '(max-width: 52rem), (max-height: 32rem)';
@@ -77,12 +77,21 @@ export function Sheet({ body, small, rest, onRest, children }: Props) {
       onPointerDown={(e) => {
         dragged.current = false;
         // Opened, what is on it scrolls; only the grip moves it.
-        if (drag.current || (rest !== 'peek' && !(e.target as Element).closest('.grip'))) return;
+        if (e.button !== 0 || (drag.current && e.pointerType !== 'mouse') || (rest !== 'peek' && !(e.target as Element).closest('.grip'))) return;
         drag.current = { id: e.pointerId, at: along(e), size: stops[rest], last: along(e), time: e.timeStamp, speed: 0, moved: false };
+        // The grip is at the very edge: a quick mouse is off it before it has moved far enough to drag.
+        const grip = (e.target as Element).closest('.grip');
+        if (grip) grip.setPointerCapture(e.pointerId);
       }}
       onPointerMove={(e) => {
         const d = drag.current;
         if (!d || d.id !== e.pointerId) return;
+        // A mouse that left before it was caught, and let go elsewhere.
+        if (e.buttons === 0) {
+          drag.current = null;
+          setHeld(null);
+          return;
+        }
         const at = along(e);
         if (!d.moved && Math.abs(at - d.at) < SLACK) return;
         if (!d.moved) e.currentTarget.setPointerCapture(e.pointerId);

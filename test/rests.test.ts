@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { settle, stopsFor } from '../src/ui/sheet';
+import { settle, stopsFor } from '../src/ui/rests';
 
 describe('the reading sheet on a phone', () => {
   const up = stopsFor(412, 717, false);

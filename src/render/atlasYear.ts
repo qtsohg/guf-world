@@ -32,6 +32,8 @@ export interface AtlasOverlay {
    * over the screen with `drawFurniture`.
    */
   screen?: { x: number; y: number; w: number; h: number };
+  /** How far down the top-left corner of the screen the zoom buttons reach. */
+  buttons?: number;
 }
 
 /** What the map key can switch on and off. */
@@ -549,7 +551,7 @@ export function drawAtlasYear(
     taken.push(small ? { x0: vx1 - 44, y0: vy0 + 4, x1: vx1 - 4, y1: vy0 + 50 } : { x0: vx1 - 82, y0: vy0 + 10, x1: vx1 - 10, y1: vy0 + 90 });
     if (!small || view.offsetY + H * view.scale + BELOW >= on.y + on.h) taken.push({ x0: vx0 + 8, y0: vy1 - 44, x1: vx0 + (small ? 140 : 200), y1: vy1 - 6 });
     // The zoom buttons sit over the top-left corner of the canvas.
-    taken.push({ x0: on.x, y0: on.y, x1: on.x + 64, y1: on.y + (small ? 56 : 130) });
+    taken.push({ x0: on.x, y0: on.y, x1: on.x + 64, y1: on.y + (overlay.buttons ?? 130) });
   }
 
   // Capitals' names come first: a realm label must never hide its seat.

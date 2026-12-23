@@ -309,6 +309,7 @@ ul.things li.lost .known { color: #8a5a10; font-style: italic; }
   .info { display: none; }
 
   .bar { flex-wrap: nowrap; gap: 0.5rem; padding: 0.35rem 0.6rem; }
+  .bar:has(.styles select) { flex-wrap: wrap; }
   .bar h1 { display: none; }
   .bar .where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.1rem; }
   .bar .book-button, .styles button { min-height: 2.25rem; }

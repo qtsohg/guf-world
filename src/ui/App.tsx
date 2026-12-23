@@ -13,7 +13,7 @@ import { HistoryBook, type BookTab } from './HistoryBook';
 import { ArtifactPanel, BeastPanel, EraPanel, EventPanel, FigurePanel, Nav, RealmPanel, RegionPanel, TownPanel, YearPanel } from './Panels';
 import { Caption, StoryPanel, useFilm } from './Screening';
 import { Sheet, useSmall } from './Sheet';
-import type { Rest } from './sheet';
+import type { Rest } from './rests';
 import { Timeline } from './Timeline';
 import { Footprint, type Made } from './Footprint';
 import { Library } from './Library';
@@ -129,7 +129,11 @@ export function App() {
   const opener = useCallback(
     (set: (id: number | null) => void) => (id: number | null) => {
       // Whoever opens a page wants to read it.
-      if (id !== null) film?.pause();
+      if (id !== null) {
+        film?.pause();
+        // Also the page that is open already, put away on a phone.
+        setRest((r) => (r === 'peek' ? 'half' : r));
+      }
       closePages();
       set(id);
     },
@@ -462,6 +466,8 @@ export function App() {
         </div>
         <button className={`book-button${book ? ' on' : ''}`} onClick={() => {
             film?.pause();
+            // The book lies on the map, so the sheet makes way.
+            setRest('peek');
             setBook((b) => !b);
           }} disabled={!api}>
           History
