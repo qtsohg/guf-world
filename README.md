@@ -17,6 +17,7 @@ npm run check        # typecheck, tests, build (what CI runs)
 npm run worldgen -- generate --seed 42            # summary and per-stage hashes
 npm run worldgen -- chronicle --seed 42 --min 0.5 # read the history as text
 npm run worldgen -- town --seed 42 --name Fieldwall --year 150
+npm run worldgen -- export --seed 42 --out ./out     # world file, gazetteer, Obsidian vault, raw data
 ```
 
 Share links carry the seed, the history seed, the year, the open town or region and the map style, e.g. `#seed=42&year=150&town=0` or `#seed=42&region=3&style=political`.

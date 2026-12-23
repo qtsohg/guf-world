@@ -477,10 +477,10 @@ A **Legends** browser, in the spirit of Dwarf Fortress' legends mode, lists ever
 | What | Format | Notes |
 |---|---|---|
 | World library | IndexedDB in the browser | Every generated world is kept with a thumbnail; reopen any time |
-| World file | `.gufworld` (gzipped JSON with packed arrays) | The full world, so it reopens exactly even after the generator changes |
+| World file | `.gufworld` (gzipped JSON, then the number tables) | The full world, so it reopens exactly even after the generator changes |
 | Share link | URL with seed + settings + generator version | Regenerates the same world on the same version |
-| Map image | PNG (any size) and SVG | Chosen style, labels on/off, optional hex or square travel grid |
-| Gazetteer | Markdown and PDF | World overview, era timeline, realms, cities with stories, inns and hooks |
+| Map image | PNG and JPEG (any size); no SVG, see M5 part 3 | Chosen style, labels on/off, optional hex or square travel grid |
+| Gazetteer | Markdown, and a page to print or save as PDF | World overview, era timeline, realms, cities with stories, inns and hooks |
 | Obsidian vault | Folder of Markdown notes | One note per city, realm, figure and era, wiki-linked: handy as a DM's notebook |
 | Raw data | JSON | For other tools |
 
@@ -516,7 +516,7 @@ flowchart LR
 | Noise | `simplex-noise` | Seedable |
 | Randomness | Small seeded generator (sfc32) with named sub-streams | Changing one system doesn't reshuffle the others |
 | Worker calls | Comlink | Typed calls into the worker |
-| Storage | IndexedDB (`idb-keyval`) | World library |
+| Storage | IndexedDB (own small wrapper, `src/store`) | World library |
 | Tests | Vitest | Plus golden seeds (below) |
 | Server-side render | `@resvg/resvg-js` | PNGs of the map from the CLI, for checks and for AI agents to look at |
 | Hosting | Static site on Cloudflare | No backend needed; same setup as guf-games |
@@ -538,6 +538,8 @@ guf-world/
 │  ├─ render/       # styles, region shapes, hachures, symbols, labels
 │  ├─ ui/           # React app: map view, timeline, panels, dialogs
 │  ├─ worker/       # Comlink entry for the generator
+│  ├─ export/       # gazetteer, Obsidian vault, raw data, zip (no DOM)
+│  ├─ store/        # the world library in IndexedDB
 │  └─ cli/          # worldgen generate | chronicle | render | export
 ├─ assets/symbols/  # place symbols and region textures (SVG)
 ├─ test/            # unit tests + golden seeds
@@ -689,6 +691,16 @@ Split into three parts: **1** stories, **2** inns, rumours, hooks and ruins as d
 - **Ruins** list the places worth finding inside (the breach, the throne hall, the temple, a master's workshop, an inn's cellars), the treasures still there and those already taken, and a lich if one rose there.
 - **True or for the table:** text that claims something about the world is a line with its events. Innkeepers' names and habits, food, prices (SRD), building styles and possible tenants (SRD creatures) are suggestions drawn from the place's id, and the page says so.
 - No change to the generator.
+
+**Built in M5 part 3 (22 Dec 2026):** the world library and the exports, all on the **Library** screen (and `worldgen export`).
+
+- **World file** (`src/gen/file.ts`): the whole world as JSON, with its number tables as raw bytes after it, gzipped. About 2 MB for a 16k world. It opens to exactly the same world. The file has its own format number, apart from the generator version: a stage that adds a table to `World` must cope with older files that lack it, or raise the format and convert.
+- **Library** (`src/store`): the worker packs and saves every world it makes in IndexedDB, and looks there first. A 16k world with 1,000 years opens in under a second instead of twelve. The last 24 stay; "Keep" protects one for good. If the browser refuses storage, everything else still works. A world is named by its version and the settings that differ from the defaults; a world from a file is named by its contents, so it can never take the place of the one its settings make here. Files are checked before they are saved: they may come from anyone.
+- **Share links** carry the generator version. If this device has that very world saved, it opens; if not, it is made again with the current generator and the page says that history may differ.
+- **Map picture**: PNG or JPEG, 2,000 to 8,000 px wide, for the year and style on screen, with or without names and a square or hex grid. **No SVG**: the map is painted on a canvas with blurs, blends and paper grain, which SVG could only hold as an embedded picture.
+- **Gazetteer** (`src/export/gazetteer.ts`): one book, written as Markdown or as a page to print or save as PDF. Years link to a chronicle at the back with the events the book rests on.
+- **Obsidian vault** (`src/export/vault.ts`): a note for everything with a name, plus a chronicle per age in which every event has a block id. Every claim links to its event there.
+- The exports read the world only through the world API and need no DOM. They describe the end of history. No change to the generator.
 
 **Size and speed (measured 22 Dec 2026).** Memory is not the limit; the history step is.
 

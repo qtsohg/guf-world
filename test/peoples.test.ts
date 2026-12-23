@@ -76,13 +76,13 @@ describe('peoples', () => {
   it('recognises each preset and keeps the mix in a share link', () => {
     for (const p of PRESETS) expect(presetOf(applyPreset(DEFAULT_SETTINGS, p.id))).toBe(p.id);
     const settings = { ...applyPreset(DEFAULT_SETTINGS, 'frontier'), historyYears: 500 };
-    const hash = hashFromState({ settings, year: null, town: null, region: null, realm: null, figure: null, beast: null, artifact: null, event: null, age: null, book: false, style: 'atlas', layer: '' });
+    const hash = hashFromState({ settings, version: null, file: null, year: null, town: null, region: null, realm: null, figure: null, beast: null, artifact: null, event: null, age: null, book: false, style: 'atlas', layer: '' });
     expect(stateFromHash(hash).settings).toEqual(settings);
-    expect(hashFromState({ settings: DEFAULT_SETTINGS, year: null, town: null, region: null, realm: null, figure: null, beast: null, artifact: null, event: null, age: null, book: false, style: 'atlas', layer: '' })).not.toMatch(/races|fading|years/);
+    expect(hashFromState({ settings: DEFAULT_SETTINGS, version: null, file: null, year: null, town: null, region: null, realm: null, figure: null, beast: null, artifact: null, event: null, age: null, book: false, style: 'atlas', layer: '' })).not.toMatch(/races|fading|years/);
   });
 
   it('keeps strength and empires in the share link, and knows its presets', () => {
-    const state = { year: null, town: null, region: null, realm: null, figure: null, beast: null, artifact: null, event: null, age: null, book: false, style: 'atlas' as const, layer: '' };
+    const state = { version: null, file: null, year: null, town: null, region: null, realm: null, figure: null, beast: null, artifact: null, event: null, age: null, book: false, style: 'atlas' as const, layer: '' };
     for (const p of PRESETS) {
       const settings = applyPreset(DEFAULT_SETTINGS, p.id);
       expect(presetOf(settings)).toBe(p.id);

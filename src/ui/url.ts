@@ -4,6 +4,10 @@ import { DEFAULT_MIGHT, DEFAULT_RACE_WEIGHTS, DEFAULT_SETTINGS, normaliseSetting
 /** Share link: seed, settings and the viewed year live in the URL hash (DESIGN.md §7). */
 export interface UrlState {
   settings: Settings;
+  /** The generator version that made the world: another one may tell another history. */
+  version: string | null;
+  /** The library's name for a world that came from a file. */
+  file: string | null;
   year: number | null;
   town: number | null;
   region: number | null;
@@ -39,6 +43,8 @@ export function stateFromHash(hash: string): UrlState {
       empires: (p.get('empires') ?? DEFAULT_SETTINGS.empires) as Settings['empires'],
       fading: p.get('fading') === '1',
     }),
+    version: p.get('v') || null,
+    file: p.get('file') || null,
     year: num('year'),
     town: num('town'),
     region: num('region'),
@@ -66,6 +72,8 @@ export function hashFromState(s: UrlState): string {
   if (might) p.set('might', might);
   if (s.settings.empires !== DEFAULT_SETTINGS.empires) p.set('empires', s.settings.empires);
   if (s.settings.fading) p.set('fading', '1');
+  if (s.version) p.set('v', s.version);
+  if (s.file) p.set('file', s.file);
   if (s.year !== null) p.set('year', String(s.year));
   if (s.town !== null) p.set('town', String(s.town));
   if (s.region !== null) p.set('region', String(s.region));

@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { worldApi, type SettlementState, type WorldApi } from '../gen/api';
-import { CELL_OPTIONS, type Settings } from '../gen/settings';
+import { CELL_OPTIONS, GENERATOR_VERSION, normaliseSettings, type Settings } from '../gen/settings';
+import { picture } from '../render/picture';
+import { isFileKey, readPicture, savePicture } from '../store/library';
 import { generator } from '../worker/client';
+import type { Opened } from '../worker/gen.worker';
 import { DEBUG_LAYERS, type DebugLayer } from '../render/debug';
 import type { MapShow } from '../render/atlasYear';
 import { MapKey } from './MapKey';
@@ -9,7 +12,8 @@ import { MapView, type MapStyle, type PickKind } from './MapView';
 import { HistoryBook, type BookTab } from './HistoryBook';
 import { ArtifactPanel, BeastPanel, EraPanel, EventPanel, FigurePanel, Nav, RealmPanel, RegionPanel, TownPanel, YearPanel } from './Panels';
 import { Timeline } from './Timeline';
-import { Footprint } from './Footprint';
+import { Footprint, type Made } from './Footprint';
+import { Library } from './Library';
 import { WorldSetup } from './WorldSetup';
 import { inMB, inTime } from './cost';
 import { hashFromState, stateFromHash } from './url';
@@ -23,6 +27,7 @@ function randomSeed(): string {
 }
 
 const SHOW_KEY = 'guf-world.map-show';
+const CARD_SHOW: MapShow = { realms: false, towns: 'none', ruins: false, battles: false, lairs: false };
 const SHOW_ALL: MapShow = { realms: true, towns: 'auto', ruins: true, battles: true, lairs: true };
 
 /** The map key's switches, remembered between visits. */
@@ -38,14 +43,31 @@ function loadShow(): MapShow {
   }
 }
 
+/** The world asked for. */
+interface Target {
+  settings: Settings;
+  /** Null for "whatever this page makes now"; a saved world or a link names its own. */
+  version: string | null;
+  /** Its name in the library, if it must be that very one. */
+  key?: string | undefined;
+  /** A world file that is already read. */
+  opened?: Opened;
+}
+
 export function App() {
   const initial = useMemo(() => stateFromHash(location.hash), []);
-  const [settings, setSettings] = useState<Settings>(initial.settings);
+  const [target, setTarget] = useState<Target>({ settings: initial.settings, version: initial.version, key: initial.file ?? undefined });
+  /** The library's name for the world on the page. */
+  const [shownKey, setShownKey] = useState('');
+  const { settings } = target;
+  /** New settings mean a new world, made by this version. */
+  const setSettings = useCallback((next: (s: Settings) => Settings) => setTarget((t) => ({ settings: next(t.settings), version: null })), []);
+  /** Something to tell about the world on the page, or why there isn't one. */
+  const [notice, setNotice] = useState('');
   const [seedDraft, setSeedDraft] = useState(initial.settings.seed);
   const [api, setApi] = useState<WorldApi | null>(null);
   const [busy, setBusy] = useState(false);
-  /** The last world made here: how big, how long the generator worked, and how long until it was on the page. */
-  const [made, setMade] = useState<{ size: Settings; ms: number; totalMs: number } | null>(null);
+  const [made, setMade] = useState<Made | null>(null);
   const [footprint, setFootprint] = useState(false);
   const [year, setYear] = useState<number>(initial.year ?? -1);
   const [town, setTownRaw] = useState<number | null>(initial.town);
@@ -56,6 +78,7 @@ export function App() {
   const [artifact, setArtifactRaw] = useState<number | null>(initial.artifact);
   const [book, setBook] = useState(initial.book);
   const [setup, setSetup] = useState(false);
+  const [library, setLibrary] = useState(false);
   const [style, setStyle] = useState<MapStyle>(initial.style);
   const [debugLayer, setDebugLayer] = useState<DebugLayer>(
     DEBUG_LAYERS.includes(initial.layer as DebugLayer) ? (initial.layer as DebugLayer) : 'elevation',
@@ -126,41 +149,99 @@ export function App() {
   });
   const request = useRef(0);
 
-  // Generate whenever settings change.
+  // Open the world asked for: from the library if it is there, made now if not.
   useEffect(() => {
     const id = ++request.current;
     setBusy(true);
+    setNotice('');
     const t0 = performance.now();
-    generator()
-      .generate(settings)
-      .then((world) => {
+    (target.opened ? Promise.resolve(target.opened) : generator().open(target.settings, target.version ?? undefined, target.key))
+      .then(({ world, saved, key }) => {
         if (id !== request.current) return;
         const a = worldApi(world);
         setApi(a);
-        setMade({ size: settings, ms: Object.values(world.timings).reduce((x, y) => x + y, 0), totalMs: performance.now() - t0 });
+        setShownKey(key);
+        setMade({
+          size: a.settings,
+          ms: Object.values(world.timings).reduce((x, y) => x + y, 0),
+          totalMs: performance.now() - t0,
+          from: target.opened ? 'file' : saved ? 'library' : 'new',
+        });
+        if (target.key && isFileKey(target.key) && key !== target.key)
+          setNotice('This link is to a world that came from a file, and it is not in this browser. This is the world its settings make. Ask for the world file to see the other.');
+        else if (target.version && a.version !== target.version)
+          setNotice(`This link was made with version ${target.version} of Guf-world and this is version ${a.version}, so the history may have turned out differently. A world file always opens as it was.`);
         setYear((y) => (y < 0 || y >= a.years ? a.years - 1 : y));
         setTownRaw((t) => (t !== null && t < a.summary().settlements ? t : null));
         setRegionRaw((r) => (r !== null && r < a.regions().length ? r : null));
         setRealmRaw((r) => (r !== null && r < a.realms().length ? r : null));
         setFigureRaw((f) => (f !== null && f < a.summary().figures ? f : null));
       })
+      .catch((e: unknown) => {
+        console.error(e);
+        if (id === request.current) setNotice(target.opened ? 'This world file could not be opened.' : 'This world could not be made. A smaller one may work.');
+      })
       .finally(() => {
         if (id === request.current) setBusy(false);
       });
-  }, [settings]);
+  }, [target]);
+
+  // Once the map is up, draw the small picture for the world's card in the library.
+  useEffect(() => {
+    if (!api || !shownKey) return;
+    const timer = setTimeout(async () => {
+      if (await readPicture(shownKey)) return;
+      const c = picture(api, { year: api.years - 1, political: false, width: 480, cssWidth: 1000, names: false, show: CARD_SHOW });
+      void savePicture(shownKey, c.toDataURL('image/jpeg', 0.8));
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [api, shownKey]);
+
+  const openSaved = useCallback(
+    (saved: Settings, version: string, key: string, opened?: Opened) => {
+      // A world saved by an older version may lack settings that came later.
+      const s = normaliseSettings(saved);
+      setSeedDraft(s.seed);
+      closeAll();
+      setYear(-1);
+      setTarget({ settings: s, version, key, ...(opened ? { opened } : {}) });
+    },
+    [closeAll],
+  );
+  const openFile = useCallback(
+    async (file: File) => {
+      // The world being made, if any, goes on: a file that cannot be read must not cost it.
+      const id = request.current;
+      setNotice('');
+      const got = await generator()
+        .openFile(file)
+        .catch(() => ({ error: 'This file could not be read.' }));
+      // Something else was asked for in the meantime.
+      if (id !== request.current) return;
+      if ('error' in got) setNotice(got.error);
+      else openSaved(got.world.settings, got.world.generatorVersion, got.key, got);
+    },
+    [openSaved],
+  );
 
   // Keep the URL shareable.
   useEffect(() => {
     if (!api) return;
-    const hash = hashFromState({ settings, year, town, region, realm, figure, beast, artifact, event, age, book, style, layer: debugLayer });
+    const version = busy ? (target.version ?? GENERATOR_VERSION) : api.version;
+    const key = busy ? (target.key ?? '') : shownKey;
+    const hash = hashFromState({ settings, version, file: isFileKey(key) ? key : null, year, town, region, realm, figure, beast, artifact, event, age, book, style, layer: debugLayer });
     if (location.hash !== hash) history.replaceState(null, '', hash);
-  }, [api, settings, year, town, region, realm, figure, beast, artifact, event, age, book, style, debugLayer]);
+  }, [api, shownKey, busy, target, settings, year, town, region, realm, figure, beast, artifact, event, age, book, style, debugLayer]);
 
   // Follow share links and hand-edited hashes.
   useEffect(() => {
     const onHash = () => {
       const next = stateFromHash(location.hash);
-      setSettings((s) => (JSON.stringify(s) === JSON.stringify(next.settings) ? s : next.settings));
+      setTarget((t) =>
+        JSON.stringify(t.settings) === JSON.stringify(next.settings) && (next.version ?? GENERATOR_VERSION) === (t.version ?? GENERATOR_VERSION) && next.file === (t.key && isFileKey(t.key) ? t.key : null)
+          ? t
+          : { settings: next.settings, version: next.version, key: next.file ?? undefined },
+      );
       setSeedDraft(next.settings.seed);
       setYear(next.year ?? -1);
       setTownRaw(next.town);
@@ -185,7 +266,7 @@ export function App() {
     closeAll();
     setYear(-1);
     setSettings((s) => ({ ...s, seed: trimmed, historySeed: '' }));
-  }, [closeAll]);
+  }, [closeAll, setSettings]);
 
   const step = useCallback(() => setYear((y) => (api ? Math.min(api.years - 1, y + 1) : y)), [api]);
 
@@ -276,6 +357,7 @@ export function App() {
         </form>
         <button className={`book-button${setup ? ' on' : ''}`} onClick={() => {
             setFootprint(false);
+            setLibrary(false);
             setSetup((v) => !v);
           }} title="Peoples, presets and history length">
           Peoples
@@ -296,6 +378,35 @@ export function App() {
         <button className={`book-button${book ? ' on' : ''}`} onClick={() => setBook((b) => !b)} disabled={!api}>
           History
         </button>
+        <button
+          className={`book-button${library ? ' on' : ''}`}
+          title="Saved worlds, and this world as a file, a map, a book or notes"
+          onClick={() => {
+            setSetup(false);
+            setFootprint(false);
+            setLibrary((v) => !v);
+          }}
+        >
+          Library
+        </button>
+        {library && (
+          <Library
+            api={busy ? null : api}
+            here={shownKey}
+            year={shownYear}
+            political={style === 'political'}
+            show={show}
+            onOpen={(w) => {
+              setLibrary(false);
+              openSaved(w.settings, w.version, w.key);
+            }}
+            onFile={(f) => {
+              setLibrary(false);
+              void openFile(f);
+            }}
+            onClose={() => setLibrary(false)}
+          />
+        )}
         <div className="styles" role="group" aria-label="Map style">
           {(['atlas', 'political', 'debug'] as const).map((st) => (
             <button key={st} className={st === style ? 'on' : ''} onClick={() => setStyle(st)}>
@@ -315,13 +426,14 @@ export function App() {
         {footprint && api && made && !busy && <Footprint api={api} last={made} onClose={() => setFootprint(false)} />}
         <div className="status">
           {busy
-            ? 'Generating…'
+            ? 'Working…'
             : api &&
               made && (
                 <button
                   title="Size and speed of this world"
                   onClick={() => {
                     setSetup(false);
+                    setLibrary(false);
                     setFootprint((v) => !v);
                   }}
                 >
@@ -331,6 +443,15 @@ export function App() {
           {api && <span className="version">v{api.version}</span>}
         </div>
       </header>
+
+      {notice && (
+        <p className="notice" role="status">
+          {notice}{' '}
+          <button className="link" onClick={() => setNotice('')}>
+            OK
+          </button>
+        </p>
+      )}
 
       <main className="body">
         <section className="map">
