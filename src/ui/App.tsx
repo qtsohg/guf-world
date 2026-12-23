@@ -285,12 +285,20 @@ export function App() {
   const togglePlay = useCallback(() => {
     if (!film) return;
     if (film.snapshot().playing) return film.pause();
-    // The book lies over the map.
+    // The book lies over the map, and these pages stay the same whatever the year:
+    // the story so far takes their place. Towns, realms and regions move with the years.
     setBook(false);
+    setFigureRaw(null);
+    setBeastRaw(null);
+    setArtifactRaw(null);
+    setEventRaw(null);
+    setAgeRaw(null);
     film.play(shownYear, performance.now());
   }, [film, shownYear]);
 
-  // Arrow keys step through the years.
+  /** Whether the last click was in something to read. */
+  const reading = useRef(false);
+  // Arrow keys step through the years, and space plays them.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!api) return;
@@ -298,16 +306,24 @@ export function App() {
       // Leave the arrows to boxes that use them; a ticked checkbox in the map key does not.
       const el = e.target as HTMLElement;
       if (el.tagName === 'SELECT' || (el instanceof HTMLInputElement && el.type !== 'checkbox')) return;
-      if (e.key === ' ' && !e.repeat && !/^(BUTTON|INPUT|A)$/.test(el.tagName)) {
+      // Space also scrolls what was last clicked in, so it starts nothing while someone reads.
+      if (e.key === ' ' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !/^(BUTTON|INPUT|A)$/.test(el.tagName) && (playing || !reading.current)) {
         e.preventDefault();
         togglePlay();
       }
       if (e.key === 'ArrowRight') setYear((y) => Math.min(api.years - 1, y + (e.shiftKey ? 10 : 1)));
       if (e.key === 'ArrowLeft') setYear((y) => Math.max(0, y - (e.shiftKey ? 10 : 1)));
     };
+    const onDown = (e: PointerEvent) => {
+      reading.current = e.target instanceof Element && e.target.closest('.side, .book, .setup, .library, .footprint') !== null;
+    };
     addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
-  }, [api, closeAll, setYear, togglePlay]);
+    addEventListener('pointerdown', onDown);
+    return () => {
+      removeEventListener('keydown', onKey);
+      removeEventListener('pointerdown', onDown);
+    };
+  }, [api, closeAll, playing, setYear, togglePlay]);
 
   // Ids can come from a hand-edited link or a previous world: only open pages that exist.
   const validId = (id: number | null, count: number): id is number => id !== null && Number.isInteger(id) && id >= 0 && id < count;

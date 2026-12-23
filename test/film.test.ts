@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { worldApi, type WorldApi } from '../src/gen/api';
 import { generateWorld } from '../src/gen/pipeline';
-import { Film, makeReel, MAP_MS, momentAt, SCENE_MS, type Mark, type Reel } from '../src/ui/film';
+import { Film, makeReel, MAP_MS, momentAt, SCENE_MS, sites, type Mark, type Reel } from '../src/ui/film';
 
 let api: WorldApi;
 let reel: Reel;
@@ -49,10 +49,15 @@ describe('the reel', () => {
   });
 
   it('shows a war at the seats of both realms', () => {
-    const war = api.chronicle(0).find((e) => e.type === 'war.declared' && e.cell === null)!;
-    const film = reel.scenes.find((s) => s.event.type === 'war.declared');
-    expect(war.realms.length).toBeGreaterThanOrEqual(2);
-    if (film) expect(film.cells.length).toBeGreaterThanOrEqual(1);
+    const wars = api.chronicle(0.3).filter((e) => e.type === 'war.declared');
+    expect(wars.length).toBeGreaterThan(5);
+    for (const w of wars) expect(sites(api, w)).toHaveLength(2);
+  });
+
+  it('shows the fall of a realm at its last seat', () => {
+    const falls = api.chronicle(0).filter((e) => e.type === 'realm.fell');
+    expect(falls.length).toBeGreaterThan(0);
+    for (const e of falls) expect(sites(api, e).length).toBeGreaterThan(0);
   });
 
   it('knows the year at every moment', () => {
@@ -109,6 +114,15 @@ describe('the film', () => {
   it('starts again from the beginning at the end, and elsewhere from where it is', () => {
     expect(screen(299, { until: 100 }).shown[0]!.year).toBe(0);
     expect(screen(120, { until: 100 }).shown[0]!.year).toBe(120);
+  });
+
+  it('says nothing more once its world is gone', () => {
+    const { film, shown } = screen(1, { until: 5100 });
+    const before = shown.length;
+    film.dispose();
+    film.pause();
+    expect(film.snapshot().playing).toBe(false);
+    expect(shown).toHaveLength(before);
   });
 
   it('leaves the map on the year of the count when it is paused', () => {

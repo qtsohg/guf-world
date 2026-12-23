@@ -16,7 +16,7 @@ export function useFilm(api: WorldApi | null, show: (year: number) => void): { f
   const playing = useSyncExternalStore(film?.subscribe ?? never, () => isPlaying(film));
 
   // A new world ends the film of the old one.
-  useEffect(() => () => film?.pause(), [film]);
+  useEffect(() => () => film?.dispose(), [film]);
 
   useEffect(() => {
     if (!film || !playing) return;
@@ -27,12 +27,19 @@ export function useFilm(api: WorldApi | null, show: (year: number) => void): { f
     // Nobody touches a phone while they watch, so ask it not to go dark.
     let lock: WakeLockSentinel | null = null;
     let over = false;
-    navigator.wakeLock?.request('screen').then(
-      (l) => (over ? void l.release() : (lock = l)),
-      () => {},
-    );
+    const stayAwake = () => {
+      if (document.visibilityState !== 'visible') return;
+      navigator.wakeLock?.request('screen').then(
+        (l) => (over ? void l.release() : (lock = l)),
+        () => {},
+      );
+    };
+    stayAwake();
+    // The lock is lost whenever the page is out of sight.
+    document.addEventListener('visibilitychange', stayAwake);
     return () => {
       over = true;
+      document.removeEventListener('visibilitychange', stayAwake);
       cancelAnimationFrame(id);
       void lock?.release();
     };

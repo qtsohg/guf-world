@@ -30,7 +30,7 @@ export interface Reel {
   /** When each year begins, in ms at normal speed; one more entry for the end. */
   at: Float64Array;
   /** What to mark in each year, biggest first. */
-  marks: { mark: Mark; event: number }[][];
+  events: EventView[][];
 }
 
 export const SCENE_MS = 3200;
@@ -79,13 +79,18 @@ const KINDS: Partial<Record<EventView['type'], MarkKind>> = {
   'temple.built': 'wonder',
 };
 
-/** Where an event is on the map. A war is between realms, so it is at both their seats. */
+/**
+ * Where an event is on the map. A war is between realms, so it is at both their
+ * seats. A realm has no seat any more in the year it falls: it is the one before.
+ */
 export function sites(api: WorldApi, e: EventView): number[] {
   if (e.cell !== null) return [e.cell];
-  return api
-    .settlementsAt(e.year)
-    .filter((s) => s.capital && e.realms.includes(s.realm))
-    .map((s) => s.cell);
+  const seats = new Map<number, number>();
+  for (const year of [e.year, e.year - 1]) {
+    if (year < 0 || e.realms.every((r) => seats.has(r))) break;
+    for (const s of api.settlementsAt(year)) if (s.capital && e.realms.includes(s.realm) && !seats.has(s.realm)) seats.set(s.realm, s.cell);
+  }
+  return [...seats.values()];
 }
 
 /** The great events worth stopping for: the start of every age, and the biggest others with room between them. */
@@ -118,12 +123,10 @@ export function makeReel(api: WorldApi): Reel {
   const at = new Float64Array(api.years + 1);
   const stops = new Set(scenes.map((s) => s.year));
   for (let y = 0; y < api.years; y++) at[y + 1] = at[y]! + travel + (stops.has(y) ? SCENE_MS : 0);
-  const marks: Reel['marks'] = Array.from({ length: api.years }, () => []);
-  for (const e of api.chronicle(0.3).sort((a, b) => b.importance - a.importance || a.id - b.id)) {
-    const kind = KINDS[e.type];
-    if (kind && e.cell !== null) marks[e.year]!.push({ mark: { cell: e.cell, kind, great: false }, event: e.id });
-  }
-  return { years: api.years, scenes, at, marks };
+  const events: EventView[][] = Array.from({ length: api.years }, () => []);
+  for (const e of api.chronicle(0.3).sort((a, b) => b.importance - a.importance || a.id - b.id))
+    if (KINDS[e.type]) events[e.year]!.push(e);
+  return { years: api.years, scenes, at, events };
 }
 
 /** The year at a moment of the film, and the scene if one is on. */
@@ -195,6 +198,11 @@ export class Film {
     if (this.mapYear !== this.state.year) this.show((this.mapYear = this.state.year));
   }
 
+  /** Ends it for good, without a word to a page that has moved on to another world. */
+  dispose(): void {
+    this.set({ playing: false, scene: null });
+  }
+
   setSpeed(speed: number): void {
     this.set({ speed });
   }
@@ -245,9 +253,12 @@ export class Film {
     const found: Mark[] = [];
     for (let y = from; y <= to; y++) {
       const event = this.reel!.scenes.find((s) => s.year === y)?.event.id;
-      for (const m of this.reel!.marks[y]!) if (m.event !== event) found.push(m.mark);
+      for (const e of this.reel!.events[y]!) {
+        if (found.length >= MOST_MARKS) break;
+        if (e.id !== event) for (const cell of sites(this.api, e)) found.push({ cell, kind: KINDS[e.type]!, great: false });
+      }
     }
-    this.marks.push(...found.slice(0, MOST_MARKS));
+    this.marks.push(...found);
   }
 
   private set(change: Partial<FilmState>): void {
