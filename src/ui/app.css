@@ -80,7 +80,7 @@ ul.plain li { margin: 0.2rem 0; }
 .styles button.on { background: #c9a86a; font-weight: bold; }
 .styles select { margin-left: 0.5rem; font: inherit; font-size: 0.85rem; padding: 0.2rem; }
 .canvas-wrap { position: relative; }
-.canvas-wrap canvas { touch-action: none; }
+.canvas-wrap canvas { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .zoom { position: absolute; left: 1.4rem; top: 1.4rem; display: flex; flex-direction: column; gap: 2px; }
 .zoom button {
   width: 1.8rem; height: 1.8rem; font: inherit; font-size: 1rem; line-height: 1; cursor: pointer;

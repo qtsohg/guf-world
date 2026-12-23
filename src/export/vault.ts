@@ -251,7 +251,7 @@ export function vault(api: WorldApi, map?: Uint8Array): ZipEntry[] {
       '## Faiths',
       book.faiths.map((f) => `- ${link('faith', f.id)}`).join('\n'),
       '## About these notes',
-      `Made by Guf-world ${api.version}. The history is recorded: a year opens the event behind a sentence. Innkeepers, food, prices, the look of ruins and what may live there, and what a party could do are suggestions. Keep your own notes in files of your own, so that a newer copy of this folder never overwrites them.`,
+      `Made by Guf-world, with version ${api.version} of its world generator. The history is recorded: a year opens the event behind a sentence. Innkeepers, food, prices, the look of ruins and what may live there, and what a party could do are suggestions. Keep your own notes in files of your own, so that a newer copy of this folder never overwrites them.`,
     ]
       .filter(Boolean)
       .join('\n\n')}\n`,

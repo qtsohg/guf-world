@@ -25,6 +25,12 @@ export interface AtlasOverlay {
   show: MapShow;
   /** False draws the map without a single name on it. */
   names?: boolean;
+  /**
+   * The part of the canvas that is on screen, when more is drawn around it so
+   * that the map can be moved. The compass and scale then stay off: draw them
+   * over the screen with `drawFurniture`.
+   */
+  screen?: { x: number; y: number; w: number; h: number };
 }
 
 /** What the map key can switch on and off. */
@@ -444,7 +450,9 @@ export function drawAtlasYear(
   const list = api.settlementsAt(year);
   const order = [...list].sort((a, b) => a.population - b.population || a.id - b.id);
   const showVillages = overlay.zoom >= 1.8;
-  const shown = order.filter((s) => (s.tier === 'ruin' ? show.ruins : s.tier !== 'village' || showVillages || s.capital));
+  // Seen from afar, on a phone, only the places that matter: the rest appear as you come closer.
+  const far = overlay.zoom < 0.6;
+  const shown = order.filter((s) => (s.capital || s.tier === 'city' ? true : far ? false : s.tier === 'ruin' ? show.ruins : s.tier !== 'village' || showVillages));
   for (const s of shown) {
     const [x, y] = at(s.cell);
     if (!visible(x, y)) continue;
@@ -530,14 +538,15 @@ export function drawAtlasYear(
 
   // The compass and scale bar are furniture: keep labels off them.
   {
-    const vx1 = Math.min(view.offsetX + W * view.scale, cssW);
-    const vy0 = Math.max(view.offsetY, 0);
-    const vx0 = Math.max(view.offsetX, 0);
-    const vy1 = Math.min(view.offsetY + H * view.scale, cssH);
+    const on = overlay.screen ?? { x: 0, y: 0, w: cssW, h: cssH };
+    const vx1 = Math.min(view.offsetX + W * view.scale, on.x + on.w);
+    const vy0 = Math.max(view.offsetY, on.y);
+    const vx0 = Math.max(view.offsetX, on.x);
+    const vy1 = Math.min(view.offsetY + H * view.scale, on.y + on.h);
     taken.push({ x0: vx1 - 82, y0: vy0 + 10, x1: vx1 - 10, y1: vy0 + 90 });
     taken.push({ x0: vx0 + 8, y0: vy1 - 44, x1: vx0 + 200, y1: vy1 - 6 });
     // The zoom buttons sit over the top-left corner of the canvas.
-    taken.push({ x0: 0, y0: 0, x1: 64, y1: 130 });
+    taken.push({ x0: on.x, y0: on.y, x1: on.x + 64, y1: on.y + 130 });
   }
 
   // Capitals' names come first: a realm label must never hide its seat.
@@ -713,7 +722,8 @@ export function drawAtlasYear(
   }
   ctx.restore();
 
-  drawFrame(ctx, api, view, cssW, cssH);
+  drawBorder(ctx, api, view);
+  if (!overlay.screen) drawFurniture(ctx, api, view, cssW, cssH);
   // Only what is drawn can be clicked.
   return { towns: shown, hits };
 }
@@ -843,7 +853,18 @@ function drawSymbol(ctx: CanvasRenderingContext2D, s: SettlementState, x: number
 }
 
 /** Double rule, compass rose and scale bar. */
-function drawFrame(ctx: CanvasRenderingContext2D, api: WorldApi, view: View, cssW: number, cssH: number) {
+function drawBorder(ctx: CanvasRenderingContext2D, api: WorldApi, view: View) {
+  const w = api.size.widthKm * view.scale;
+  const h = api.size.heightKm * view.scale;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(view.offsetX - 3, view.offsetY - 3, w + 6, h + 6);
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(view.offsetX, view.offsetY, w, h);
+}
+
+/** The compass and the scale bar, which stay in their corners of the screen. */
+export function drawFurniture(ctx: CanvasRenderingContext2D, api: WorldApi, view: View, cssW: number, cssH: number) {
   const { widthKm: W, heightKm: H } = api.size;
   const x0 = view.offsetX;
   const y0 = view.offsetY;
@@ -854,12 +875,6 @@ function drawFrame(ctx: CanvasRenderingContext2D, api: WorldApi, view: View, css
   const vy0 = Math.max(y0, 0);
   const vx1 = Math.min(x1, cssW);
   const vy1 = Math.min(y1, cssH);
-
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(x0 - 3, y0 - 3, x1 - x0 + 6, y1 - y0 + 6);
-  ctx.lineWidth = 0.8;
-  ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
 
   // Compass rose, top right.
   const cx = vx1 - 46;
