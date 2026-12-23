@@ -113,6 +113,8 @@ export function describeEvent(e: HistEvent): string {
     case 'drought':
       return `A drought gripped the land for ${n('radiusKm')} km around.`;
     case 'famine':
+      // `country`: the dead are counted in the farms and villages around, too.
+      if (Number(f.country)) return vary(`Famine struck ${s('name')} and the country round it; ${n('deaths')} died.`, `Hunger came to ${s('name')} and its villages, and ${n('deaths')} died of it.`, `The harvest failed around ${s('name')}; ${n('deaths')} starved.`);
       return vary(`Famine struck ${s('name')}; ${n('deaths')} died.`, `Hunger came to ${s('name')}, and ${n('deaths')} died of it.`, `The stores ran out in ${s('name')}; ${n('deaths')} starved.`);
     case 'war.declared': {
       const why = (WAR_REASON[s('reason')] ?? WAR_REASON.ambition!)(s('about'));

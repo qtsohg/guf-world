@@ -257,7 +257,8 @@ flowchart TD
 |---|---|
 | Disasters | See [Disasters](#disasters) below |
 | Harvest | Yield per settlement = biome yields × climate luck (bad years are regional, so famines hit neighbours together) |
-| People | Logistic growth toward a capacity set by yields and trade; famine kills and pushes migration |
+| People | Logistic growth of each district toward a capacity set by yields and trade; famine kills and pushes migration |
+| Sizes | Each settlement moves toward its place in its realm (see "How big a settlement is") |
 | Expansion | Overcrowded or ambitious settlements found new ones at the best site within reach (see below) |
 | Territory | Each realm's influence spreads out from its settlements, slowed by mountains, rivers and sea, so borders land on ridges and rivers |
 | Trade | Settlements in range link by least-cost paths; traffic builds roads and raises prosperity; ports link across water |
@@ -289,6 +290,20 @@ Disasters are some of the biggest events in a world's history. Most of them grow
 - **The land remembers.** Disasters can change cells (ash, new lakes, a moved river, blight), which changes harvests and settlement scores from then on. This is the one place in v1 where history reshapes the land.
 - **A world setting:** disaster frequency is *calm*, *normal* or *cataclysmic*, next to the race sliders.
 - **Phasing:** drought and famine in M1; the geographic and magical ones in M4.
+
+#### How big a settlement is
+
+| Tier | People | What earns the name |
+|---|---|---|
+| Hamlet | under 150 | A few families, no services |
+| Village | 150 to 1,000 | Farming, maybe an inn or a shrine |
+| Town | 1,000 to 6,000 | A market, walls, craftsmen |
+| City | 6,000 to 25,000 | Charter, guilds, regional power |
+| Metropolis | 25,000 or more | A capital or great trade hub of a large realm |
+
+The land feeds a **district**: a settlement with the farms and unnamed villages around it, about 5 people per km² when full. The district is what grows, starves and sends soldiers. How many of its people live in the settlement itself depends on its rank in the realm: good land, trade links, a harbour and above all the court draw people in. The first city holds 15 × √(the realm's country people), the second half as many, each one after that a quarter less, down to 6,000 (after S. John Ross, *Medieval Demographics Made Easy*); of the rest about a fifth are towns, two thirds villages and an eighth hamlets. Ranks are worked out every 5 years, and a settlement moves 5% of the way to its new size each year, so a lost capital dwindles slowly. The numbers live in `src/gen/history/sizes.ts`.
+
+Settlements keep about 58 km apart whatever the cell count, so more cells mean finer land, not more towns. An average world at year 300 has about 600 settlements: 60 hamlets, 375 villages, 140 towns, 26 cities and 2 metropolises.
 
 #### Why a town is where it is
 

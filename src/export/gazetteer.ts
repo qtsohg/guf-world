@@ -1,5 +1,5 @@
 import type { EventView, HookView, SettlementPage, SettlementState, TaleLineView, TaleView, WorldApi } from '../gen/api';
-import { cap, listed, num, standing } from './words';
+import { cap, listed, num, roughly, standing, tierCounts } from './words';
 
 /**
  * The gazetteer (DESIGN.md §7): the world as a book to read, print or keep,
@@ -46,7 +46,7 @@ export function gazetteer(api: WorldApi): Block[] {
   const s = api.summary();
   const towns = api.settlementsAt(now);
   const living = towns.filter((x) => x.tier !== 'ruin');
-  const souls = living.reduce((a, x) => a + x.population, 0);
+  const souls = living.reduce((a, x) => a + x.population + (x.countryside ?? 0), 0);
   const standingRealms = realms.filter((r) => r.fell === null);
 
   h(1, `The world of ${api.seed}`);
@@ -54,7 +54,7 @@ export function gazetteer(api: WorldApi): Block[] {
     t: 'p',
     kind: 'lead',
     text: [
-      `A gazetteer for the year ${now}: ${num(living.length)} settlements and ${num(souls)} souls in ${num(standingRealms.length)} realms, on a land ${num(s.sizeKm[0])} km wide and ${num(s.sizeKm[1])} km from north to south.`,
+      `A gazetteer for the year ${now}: ${num(living.length)} settlements and about ${roughly(souls)} souls in ${num(standingRealms.length)} realms, on a land ${num(s.sizeKm[0])} km wide and ${num(s.sizeKm[1])} km from north to south.`,
     ],
   });
   out.push({ t: 'map' });
@@ -67,13 +67,13 @@ export function gazetteer(api: WorldApi): Block[] {
   for (const t of living) {
     const x = at(plural.get(t.race) ?? t.race);
     x.towns++;
-    x.souls += t.population;
+    x.souls += t.population + (t.countryside ?? 0);
   }
   for (const r of standingRealms) at(r.people).realms++;
   out.push({
     t: 'table',
     head: ['People', 'Souls', 'Settlements', 'Realms they rule'],
-    rows: [...byPeople].sort((a, b) => b[1].souls - a[1].souls).map(([k, v]) => [[cap(k)], [num(v.souls)], [num(v.towns)], [num(v.realms)]]),
+    rows: [...byPeople].sort((a, b) => b[1].souls - a[1].souls).map(([k, v]) => [[cap(k)], [roughly(v.souls)], [num(v.towns)], [num(v.realms)]]),
   });
 
   h(2, 'The ages of the world');
@@ -88,7 +88,7 @@ export function gazetteer(api: WorldApi): Block[] {
   for (const page of standingRealms.map((r) => api.realmPage(r.id, now)).sort((a, b) => b.population - a.population || a.realm.id - b.realm.id)) {
     const r = page.realm;
     h(3, cap(r.name));
-    aside(`A realm of ${r.people}, founded in ${r.founded}: ${r.government}. ${num(page.towns)} ${page.towns === 1 ? 'settlement' : 'settlements'}, ${num(page.population)} souls.`);
+    aside(`A realm of ${r.people}, founded in ${r.founded}: ${r.government}. ${cap(tierCounts(page))}, and about ${roughly(page.population)} souls${page.countryside === null ? '' : ' with the country round them'}.`);
     if (page.capital) p({ b: 'Seat' }, ` ${page.capital.settlement.name}. `, ...(page.ruler ? [{ b: 'Ruler' }, ` ${page.ruler.figure.fullName}, since ${page.ruler.since} `, cite(page.ruler.event.id)] : []));
     if (page.wars.length) p({ b: 'At war with' }, ' ', ...page.wars.flatMap((w): Inline[] => [`the ${w.enemy.name}, since ${w.since} `, cite(w.event.id), ' ']));
     if (page.allies.length) p({ b: 'Sworn to' }, ' ', ...page.allies.flatMap((a): Inline[] => [`the ${a.realm.name} `, cite(a.event.id), ' ']));
@@ -108,7 +108,7 @@ export function gazetteer(api: WorldApi): Block[] {
 
   h(2, 'Seats and cities');
   const pages = living
-    .filter((x) => x.capital || x.tier === 'city')
+    .filter((x) => x.capital || x.tier === 'city' || x.tier === 'metropolis')
     .sort((a, b) => Number(b.capital) - Number(a.capital) || b.population - a.population || a.id - b.id)
     .slice(0, PLACES);
   if (!pages.length) p('No realm has a seat, and no town has grown to a city.');
@@ -118,7 +118,7 @@ export function gazetteer(api: WorldApi): Block[] {
 
   function place(x: SettlementState, page: SettlementPage) {
     h(3, page.name);
-    aside(`${cap(standing(api, x))}, ${num(x.population)} souls${page.meaning ? `. The name means “${page.meaning}”` : ''}.`);
+    aside(`${cap(standing(api, x))}, ${num(x.population)} souls${x.countryside ? `, and about ${roughly(x.countryside)} in the country round it` : ''}${page.meaning ? `. The name means “${page.meaning}”` : ''}.`);
     p({ b: 'Why it is here' }, ` ${page.whyHere.event.text} `, cite(page.whyHere.event.id));
     events(page.keyMoments.filter((e) => e.id !== page.whyHere.event.id));
     if (page.temple) p({ b: 'Temple' }, ` of ${page.temple.faith.name}, since ${page.temple.since} `, cite(page.temple.event.id));

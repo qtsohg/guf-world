@@ -18,6 +18,13 @@ const SYMBOLS: Record<string, React.ReactNode> = {
       <circle cx="10" cy="9" r="2.2" fill={INK} />
     </>
   ),
+  metropolis: (
+    <>
+      <circle cx="10" cy="9" r="8" fill="#fff" stroke={INK} strokeWidth="1.3" />
+      <circle cx="10" cy="9" r="5" fill="none" stroke={INK} strokeWidth="1.3" />
+      <circle cx="10" cy="9" r="2.2" fill={INK} />
+    </>
+  ),
   town: (
     <>
       <circle cx="6" cy="9" r="3" fill={INK} />
@@ -81,10 +88,13 @@ export function MapKey({ show, onShow }: { show: MapShow; onShow: (s: MapShow) =
               <Symbol id="capital" /> Seat of a realm
             </li>
             <li>
-              <Symbol id="city" /> City
+              <Symbol id="metropolis" /> Metropolis: 25,000 people or more
             </li>
             <li>
-              <Symbol id="town" /> Town, village (square: dwarves and other diggers)
+              <Symbol id="city" /> City: 6,000 or more
+            </li>
+            <li>
+              <Symbol id="town" /> Town: 1,000 or more; village, hamlet (square: a town of dwarves or other diggers)
             </li>
           </ul>
         </div>

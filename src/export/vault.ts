@@ -1,5 +1,5 @@
 import type { EventView, HookView, TaleLineView, TaleView, WorldApi } from '../gen/api';
-import { cap, listed, num, standing } from './words';
+import { cap, listed, num, roughly, standing } from './words';
 import type { ZipEntry } from './zip';
 
 /**
@@ -162,8 +162,8 @@ export function vault(api: WorldApi, map?: Uint8Array): ZipEntry[] {
     const p = api.settlementPage(t.id, now);
     const d = p.dungeon;
     const [x, y] = api.cellCenter(t.cell);
-    note('town', t.id, { kind: t.tier, people: p.raceName, realm: `[[${nameOf('realm', t.realm)}]]`, population: t.population, founded: p.founded, ruined: p.ruined?.year ?? null, seat: t.capital, x_km: Math.round(x), y_km: Math.round(y) }, [
-      `${cap(standing(api, t))}${t.tier === 'ruin' ? '' : `, ${num(t.population)} souls`}.`.replace(realms[t.realm]!.name, link('realm', t.realm, realms[t.realm]!.name)),
+    note('town', t.id, { kind: t.tier, people: p.raceName, realm: `[[${nameOf('realm', t.realm)}]]`, population: t.population, countryside: t.countryside, founded: p.founded, ruined: p.ruined?.year ?? null, seat: t.capital, x_km: Math.round(x), y_km: Math.round(y) }, [
+      `${cap(standing(api, t))}${t.tier === 'ruin' ? '' : `, ${num(t.population)} souls${t.countryside ? `, and about ${roughly(t.countryside)} in the country round it` : ''}`}.`.replace(realms[t.realm]!.name, link('realm', t.realm, realms[t.realm]!.name)),
       p.meaning ? `The name means “${p.meaning}”.` : '',
       `**Why it is here** ${line({ text: p.whyHere.event.text, event: p.whyHere.event, more: 0 })}`,
       p.temple ? `**Temple** of ${link('faith', p.temple.faith.id)}, since ${at({ id: p.temple.event.id, year: p.temple.since })}` : '',
@@ -243,7 +243,7 @@ export function vault(api: WorldApi, map?: Uint8Array): ZipEntry[] {
       '## The realms',
       realms.filter((r) => r.fell === null).map((r) => `- ${link('realm', r.id)}, of ${r.people}`).join('\n'),
       '## Seats and cities',
-      living.filter((t) => t.capital || t.tier === 'city').sort((a, b) => b.population - a.population || a.id - b.id).map((t) => `- ${link('town', t.id)}, ${num(t.population)}`).join('\n'),
+      living.filter((t) => t.capital || t.tier === 'city' || t.tier === 'metropolis').sort((a, b) => b.population - a.population || a.id - b.id).map((t) => `- ${link('town', t.id)}, ${num(t.population)}`).join('\n'),
       beasts.some((b) => b.died === null) ? '## Beasts at large' : '',
       beasts.filter((b) => b.died === null).map((b) => `- ${link('beast', b.id)}, a ${b.kind}`).join('\n'),
       '## Treasures',

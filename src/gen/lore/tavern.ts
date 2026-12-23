@@ -1,6 +1,6 @@
 import { Biome } from '../biomes/biomes';
 import { personName, title } from '../history/figures';
-import { TIER_NAMES, tierOf } from '../history/sim';
+import { Tier, tierOf, type TierName } from '../history/sizes';
 import type { Artifact, HistEvent, Settlement } from '../history/types';
 import { RACES, type RaceId, type SiteFactor } from '../peoples/races';
 import { DEPOSIT_NAMES, type Deposit } from '../resources/resources';
@@ -308,7 +308,7 @@ export function tavern(world: World, wars: WarSpan[]) {
         kind: 'ruin',
         key: `ruin${s.id}`,
         cell: s.cell,
-        weight: (0.35 + 0.15 * tierOf(peak)) * (0.6 + 0.4 * recent(s.ruined!, 120)) + (seatsOf(s).length ? 0.3 : 0),
+        weight: (0.35 + 0.15 * Math.max(0, tierOf(peak) - Tier.Village)) * (0.6 + 0.4 * recent(s.ruined!, 120)) + (seatsOf(s).length ? 0.3 : 0),
         title: `The ruins of ${s.name}`,
         because: line(`${describeEvent(end)} ${peak > 0 ? `Some ${(Math.round(peak / 100) * 100 || peak).toLocaleString('en-GB')} people lived there once.` : ''}`.trim(), end.id, s.foundingEvent),
         goals: [`Go in, see what is left, and come out again. The last part is the hard one.`, `Map it for someone who had family there.`, `Find out who, or what, lives there now.`],
@@ -464,11 +464,11 @@ export function tavern(world: World, wars: WarSpan[]) {
 
   // ---- Inns ----
 
-  /** What opened each inn: the first trade, growing into a town, a temple's pilgrims, growing into a city. */
+  /** What opened each inn: the first trade, growing into a town, a temple's pilgrims, growing into a city and then a metropolis. */
   function openings(s: Settlement): HistEvent[] {
     const list = atTown.get(s.id) ?? [];
-    const grew = (tier: string) => list.find((e) => e.type === 'settlement.grew' && e.facts.tier === tier);
-    const found = [list.find((e) => e.type === 'trade.established'), grew(TIER_NAMES[1]), list.find((e) => e.type === 'temple.built'), grew(TIER_NAMES[2])];
+    const grew = (tier: TierName) => list.find((e) => e.type === 'settlement.grew' && e.facts.tier === tier);
+    const found = [list.find((e) => e.type === 'trade.established'), grew('town'), list.find((e) => e.type === 'temple.built'), grew('city'), grew('metropolis')];
     return [...new Set(found.filter((e): e is HistEvent => !!e))].sort((a, b) => a.id - b.id);
   }
 
@@ -572,8 +572,8 @@ export function tavern(world: World, wars: WarSpan[]) {
     const used = new Set<string>();
     const usedEvents = new Set<number>();
     const coastal = s.reasons.includes('harbour');
-    // A town that shrinks keeps only its oldest inns.
-    const open = openings(s).filter((e) => e.year <= year).slice(0, [1, 3, 4][tier]!);
+    // A town that shrinks keeps only its oldest inns; a hamlet has none.
+    const open = openings(s).filter((e) => e.year <= year).slice(0, [0, 1, 3, 4, 5][tier]!);
     const taken = new Set<string>();
     /** Something no other inn in town has yet. */
     const fresh = (options: () => string) => {
@@ -585,7 +585,7 @@ export function tavern(world: World, wars: WarSpan[]) {
     const out = open.map((opening, slot): Inn => {
       const r = root.fork('inn', id, slot);
       const { name, namedFor } = nameInn(s, opening, r, used, usedEvents);
-      const quality = Math.max(1, Math.min(4, tier + 1 + (r.chance(0.35) ? 1 : 0) - (r.chance(0.3) ? 1 : 0))) as Inn['quality'];
+      const quality = Math.max(1, Math.min(4, tier + (r.chance(0.35) ? 1 : 0) - (r.chance(0.3) ? 1 : 0))) as Inn['quality'];
       const keeper = keepersOf(s)[slot]!.filter((x) => x.since <= year).at(-1)!;
       const past = (atTown.get(id) ?? []).filter((e) => e.year >= keeper.since && e.year <= year && hardship(e)).sort((a, b) => b.importance - a.importance || a.id - b.id)[0];
       return {
@@ -724,7 +724,7 @@ export function tavern(world: World, wars: WarSpan[]) {
     const age = year - s.ruined!;
     const how = end.type === 'settlement.razed' ? 'razed' : String(end.facts.how);
     const tenants = r.pick(age > 80 && r.chance(0.6) ? TENANTS.old! : (TENANTS[how] ?? TENANTS.old!));
-    const size = Math.max(1, Math.min(3, tierOf(peak) + (seat || RACES[race].delver ? 1 : 0) + (peak > 0 && tierOf(peak) === 0 && !seat ? 0 : 1))) as Dungeon['size'];
+    const size = Math.max(1, Math.min(3, Math.max(0, tierOf(peak) - Tier.Village) + (seat || RACES[race].delver ? 1 : 0) + (peak > 0 && tierOf(peak) < Tier.Town && !seat ? 0 : 1))) as Dungeon['size'];
 
     let nearest: Dungeon['nearest'] = null;
     let bd = Infinity;

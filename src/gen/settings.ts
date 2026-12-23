@@ -2,7 +2,7 @@ import type { Empires } from './history/sim';
 import { DEFAULT_RACES, RACE_IDS, type RaceId } from './peoples/races';
 
 /** Bump when generator output changes on purpose; part of every share link. */
-export const GENERATOR_VERSION = '0.9.0';
+export const GENERATOR_VERSION = '0.10.0';
 
 export interface Settings {
   /** Any text; numbers are just short seeds. */

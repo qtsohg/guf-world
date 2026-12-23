@@ -1,5 +1,6 @@
 import { useContext } from 'react';
 import type { ArtifactPage, BeastPage, EraPage, EventPage, EventView, FigurePage, RealmPage, RegionPage, SettlementPage, TaleView, WorldApi } from '../gen/api';
+import { roughly, tierCounts } from '../export/words';
 import { realmColour } from '../render/palette';
 import { MOOD_COLOUR, MOOD_LABEL, capFirst } from './eras';
 import { Nav } from './nav';
@@ -256,7 +257,7 @@ export function RealmPanel({ api, page, onBack, onYear, onTown, onFocus }: Realm
                 </button>
               </>
             )}
-            . {page.towns} towns and villages, about {Math.round(page.population / 1000) * 1000 > 0 ? (Math.round(page.population / 1000) * 1000).toLocaleString('en-GB') : page.population.toLocaleString('en-GB')} people.
+            . It has {tierCounts(page)}, and about {roughly(page.population)} people{(page.countryside ?? 0) > page.population / 2 ? ', most of them on farms and in villages too small for the map' : ''}.
           </p>
           {page.wars.length > 0 && (
             <p>
@@ -395,6 +396,7 @@ export function TownPanel({ api, page, onBack, onYear, onTown, onFocus }: TownPa
             : `${/^[aeiou]/i.test(page.raceName) ? 'An' : 'A'} ${page.raceName} ${st.tier} of about ${st.population.toLocaleString('en-GB')}, held by the `}
         {st && st.tier !== 'ruin' && page.realm && <Realm api={api} id={page.realm.id} />}
         {st && st.tier !== 'ruin' && '.'}
+        {st && st.countryside ? ` About ${roughly(st.countryside)} more live on the farms and in the small villages around it.` : ''}
       </p>
       {page.ruined && (
         <div className="ruined">

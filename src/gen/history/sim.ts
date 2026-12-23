@@ -11,6 +11,7 @@ import { computeEras } from './eras';
 import { ARTIFACT_KINDS, BEASTS, artifactName, beastHabitats, beastName, makeFaith, schismName } from './legends';
 import { computeImportance } from './importance';
 import { RouteFinder } from './routes';
+import { SMALLEST, TIER_NAMES, Tier, countryside, realmSizes, tierOf } from './sizes';
 import { baseCapacity, buildSiteMap, scoreSite, type SiteMap } from './sites';
 import { buildCostGraph, computeTerritory, type CostGraph } from './territory';
 import {
@@ -35,15 +36,10 @@ import {
 
 type SimWorld = Pick<World, 'mesh' | 'elevation' | 'climate' | 'rivers' | 'biome' | 'resources' | 'tectonics'> & { peoples: Peoples };
 
-/** Population thresholds of the size tiers: village, town, city. */
-export const TIERS = [0, 1500, 6000] as const;
-export const TIER_NAMES = ['village', 'town', 'city'] as const;
-export const tierOf = (pop: number) => (pop >= TIERS[2] ? 2 : pop >= TIERS[1] ? 1 : 0);
-
 /** How far a new settlement may be from its mother town, in travel-cost km. */
 const EXPANSION_RANGE = 420;
-/** Settlements keep at least this many cells between them. */
-const SPACING_HOPS = 2;
+/** Settlements keep at least this far apart, km, however fine the map's cells are. */
+const SPACING_KM = 58;
 /** Settlements this close (km) can trade over land or sea. */
 const TRADE_RANGE_KM = 330;
 /** Harbours can trade this far by ship. */
@@ -137,7 +133,15 @@ export function runHistory(
   const territoryOwner: Int16Array[] = [];
 
   // Runtime state, parallel to `settlements` and `realms`.
-  const pop: number[] = [];
+  /**
+   * People the district can muster, in the sim's own measure: this is what
+   * grows with the land and what fights. The settlement itself holds
+   * `townsfolk` people, and the country round it `countryside(folk, cap)`.
+   */
+  const folk: number[] = [];
+  const townsfolk: number[] = [];
+  /** A settlement's own luck in drawing people, fixed for its life. */
+  const luckOf: number[] = [];
   const cap: number[] = [];
   const alive: boolean[] = [];
   const maxTier: number[] = [];
@@ -199,20 +203,18 @@ export function runHistory(
   }
 
   function markNear(cell: number) {
-    let frontier = [cell];
     near[cell] = 1;
-    for (let hop = 0; hop < SPACING_HOPS; hop++) {
-      const next: number[] = [];
-      for (const c of frontier) {
-        for (let k = mesh.nbrOffset[c]!; k < mesh.nbrOffset[c + 1]!; k++) {
-          const nb = mesh.nbrIndex[k]!;
-          if (!near[nb]) {
-            near[nb] = 1;
-            next.push(nb);
-          }
-        }
+    const seen = new Set([cell]);
+    const queue = [cell];
+    for (let q = 0; q < queue.length; q++) {
+      const c = queue[q]!;
+      for (let k = mesh.nbrOffset[c]!; k < mesh.nbrOffset[c + 1]!; k++) {
+        const nb = mesh.nbrIndex[k]!;
+        if (seen.has(nb) || dist(nb, cell) > SPACING_KM) continue;
+        seen.add(nb);
+        near[nb] = 1;
+        queue.push(nb);
       }
-      frontier = next;
     }
   }
 
@@ -274,13 +276,16 @@ export function runHistory(
       owners: [{ year, realm, event: -1 }],
       ruined: null,
       population: [],
+      countryside: [],
       temple: [],
     };
     settlements.push(s);
-    pop.push(people);
+    folk.push(people);
+    townsfolk.push(people);
+    luckOf.push(rng.fork('size', id).range(0.8, 1.2));
     cap.push(baseCapacity(world, sites, cultures[culture]!.race, cell));
     alive.push(true);
-    maxTier.push(tierOf(people));
+    maxTier.push(Math.max(Tier.Village, tierOf(people)));
     links.push([]);
     lastFamine.push({ id: -1, year: -999 });
     markNear(cell);
@@ -401,17 +406,50 @@ export function runHistory(
 
   function strength(r: number): number {
     const m = RACES[raceOfRealm(r)].temperament.martial * mightOf(raceOfRealm(r));
-    return aliveIn(r).reduce((sum, s) => sum + pop[s]!, 0) * 0.06 * m;
+    return aliveIn(r).reduce((sum, s) => sum + folk[s]!, 0) * 0.06 * m;
   }
 
   /** The soldiers a realm can bring to a place: far-off towns send few, so a great empire is no stronger at its edge than its near towns. */
   function levy(r: number, cell: number): number {
     const m = RACES[raceOfRealm(r)].temperament.martial * mightOf(raceOfRealm(r));
-    return aliveIn(r).reduce((sum, s) => sum + pop[s]! * Math.exp(-dist(settlements[s]!.cell, cell) / reachKm), 0) * 0.06 * m;
+    return aliveIn(r).reduce((sum, s) => sum + folk[s]! * Math.exp(-dist(settlements[s]!.cell, cell) / reachKm), 0) * 0.06 * m;
+  }
+
+  /** How strong a district is, 0 to 2: for its walls, its reach, and whether it can be wiped out. */
+  const strong = (s: number) => (folk[s]! >= 6000 ? 2 : folk[s]! >= 1500 ? 1 : 0);
+
+  /** People of a settlement and the country round it. */
+  const everyone = (s: number) => townsfolk[s]! + countryside(folk[s]!, cap[s]!);
+
+  /** Takes this many of a district's folk away, the settlement's own people in the same measure. */
+  function lose(s: number, n: number): void {
+    const before = folk[s]!;
+    folk[s] = Math.max(30, before - n);
+    townsfolk[s] = Math.max(SMALLEST, townsfolk[s]! * Math.min(1, folk[s]! / before));
+  }
+
+  /** The size each settlement is heading for, by its place in its realm. */
+  const heading: number[] = [];
+  function rankSizes() {
+    const byRealm = new Map<number, number[]>();
+    for (const s of settlements) {
+      if (!alive[s.id]) continue;
+      const r = realmOf(s.id);
+      if (!byRealm.has(r)) byRealm.set(r, []);
+      byRealm.get(r)!.push(s.id);
+    }
+    for (const [r, list] of byRealm) {
+      // Good land, trade, a harbour and above all the court draw people in.
+      const draw = (s: number) =>
+        folk[s]! * luckOf[s]! * (1 + 0.25 * Math.min(MAX_TRADE_LINKS, links[s]!.length)) * (sites.factors.harbour[settlements[s]!.cell]! > 0 ? 1.2 : 1) * (capitalOf(r) === s ? 2 : 1);
+      const order = list.map((s) => ({ s, draw: draw(s) })).sort((a, b) => b.draw - a.draw || a.s - b.s);
+      const sizes = realmSizes(order.length, list.reduce((sum, s) => sum + countryside(folk[s]!, cap[s]!), 0));
+      order.forEach((x, i) => (heading[x.s] = sizes[i]!));
+    }
   }
 
   /** How far a settlement's influence reaches, in travel-cost km. */
-  const reachOf = (s: number) => 220 + 110 * tierOf(pop[s]!);
+  const reachOf = (s: number) => 220 + 110 * strong(s);
 
   function updateTerritory() {
     const sources = settlements
@@ -613,7 +651,7 @@ export function runHistory(
     const towns = aliveIn(realm);
     const seats = towns
       .filter((t) => t !== capital && dist(settlements[t]!.cell, settlements[capital]!.cell) >= REBEL_SEAT_KM)
-      .sort((a, b) => pop[b]! - pop[a]! || a - b);
+      .sort((a, b) => folk[b]! - folk[a]! || a - b);
     const seat = seats[0];
     // A civil war is a war: a story edit that forbids wars keeps the realm whole.
     if (seat === undefined || !allowed('war.declared', year, [realm])) return;
@@ -636,7 +674,7 @@ export function runHistory(
         { role: 'seat', ref: { kind: 'settlement', id: seat } },
       ],
       [disputed],
-      { realm: old.name, rebel: rebel.name, claimant: claimant.name, seat: settlements[seat]!.name, towns: side.length, pop: Math.round(side.reduce((a, t) => a + pop[t]!, 0)) },
+      { realm: old.name, rebel: rebel.name, claimant: claimant.name, seat: settlements[seat]!.name, towns: side.length, pop: Math.round(side.reduce((a, t) => a + folk[t]!, 0)) },
       { cell: settlements[seat]!.cell, settlement: seat },
     );
     claimant.realm = id;
@@ -730,7 +768,7 @@ export function runHistory(
       mightOf(raceOfRealm(realm));
     if (!r.chance(Math.min(0.5, chance))) return;
     // The old seats rise first, then the biggest towns; a strong people rises more readily.
-    const weight = (t: number) => pop[t]! * mightOf(cultures[settlements[t]!.culture]!.race) * (realms.some((x) => x.capitals.some((c) => c.settlement === t)) ? 3 : 1);
+    const weight = (t: number) => folk[t]! * mightOf(cultures[settlements[t]!.culture]!.race) * (realms.some((x) => x.capitals.some((c) => c.settlement === t)) ? 3 : 1);
     const raceOf = (t: number) => cultures[settlements[t]!.culture]!.race;
     const kin = (t: number) => restless.filter((x) => raceOf(x) === raceOf(t) && dist(settlements[x]!.cell, settlements[t]!.cell) < UPRISING_KM);
     // Nobody rises alone: the seat needs kin around it.
@@ -766,7 +804,7 @@ export function runHistory(
         race,
         towns: side.length,
         years: year - heldSince(seat),
-        pop: Math.round(side.reduce((a, t) => a + pop[t]!, 0)),
+        pop: Math.round(side.reduce((a, t) => a + folk[t]!, 0)),
       },
       { cell: settlements[seat]!.cell, settlement: seat },
     );
@@ -778,7 +816,7 @@ export function runHistory(
   function moveCapital(realm: number, year: number, cause: number) {
     const towns = aliveIn(realm);
     if (!towns.length) return;
-    const next = towns.reduce((a, b) => (pop[b]! > pop[a]! || (pop[b] === pop[a] && b < a) ? b : a));
+    const next = towns.reduce((a, b) => (townsfolk[b]! > townsfolk[a]! || (townsfolk[b] === townsfolk[a] && b < a) ? b : a));
     const from = capitalOf(realm);
     const ev = record(
       'capital.moved',
@@ -906,15 +944,14 @@ export function runHistory(
 
   /** Hunger: a town past what its fields can feed loses people to famine. */
   function starve(s: number, year: number, cause: number, r: Rng): void {
-    if (pop[s]! <= 0.6 * cap[s]!) return;
-    const deaths = Math.round(pop[s]! * r.range(0.1, 0.28));
-    pop[s]! -= deaths;
+    if (folk[s]! <= 0.6 * cap[s]!) return;
+    const deaths = cull(s, r.range(0.1, 0.28));
     const famine = record(
       'famine',
       year,
       [{ role: 'victim', ref: { kind: 'settlement', id: s } }],
       [cause],
-      { name: settlements[s]!.name, deaths, pop: Math.round(pop[s]!) },
+      { name: settlements[s]!.name, deaths, country: 1, pop: Math.round(townsfolk[s]!) },
       { cell: settlements[s]!.cell, settlement: s },
     );
     lastFamine[s] = { id: famine, year };
@@ -925,10 +962,11 @@ export function runHistory(
     const T = settlements[s]!;
     const realm = realmOf(s);
     const wasCapital = realmAlive[realm] && capitalOf(realm) === s;
-    const before = Math.round(pop[s]!);
+    const before = Math.round(townsfolk[s]!);
     alive[s] = false;
     T.ruined = year;
-    pop[s] = 0;
+    folk[s] = 0;
+    townsfolk[s] = 0;
     const ev = record(
       'settlement.destroyed',
       year,
@@ -946,11 +984,11 @@ export function runHistory(
     else if (wasCapital) moveCapital(realm, year, ev);
   }
 
-  /** People lost to a disaster; returns how many. */
+  /** A share of a district lost, in the settlement and the country round it; returns how many died. */
   function cull(s: number, share: number): number {
-    const deaths = Math.round(pop[s]! * share);
-    pop[s] = Math.max(30, pop[s]! - deaths);
-    return deaths;
+    const before = everyone(s);
+    lose(s, folk[s]! * share);
+    return Math.max(0, Math.round(before - everyone(s)));
   }
 
   function disasterActors(towns: number[]): Actor[] {
@@ -995,7 +1033,7 @@ export function runHistory(
     let buried = 0;
     for (const s of near) {
       if (r.chance(0.6)) {
-        deaths += pop[s]!;
+        deaths += townsfolk[s]!;
         buried++;
         destroyTown(s, year, 'buried', ev, mount);
       } else deaths += cull(s, r.range(0.3, 0.6));
@@ -1039,8 +1077,8 @@ export function runHistory(
     const ev = record('tsunami', year, disasterActors(hit), [], { name: disasterName('tsunami', r), towns: hit.length, deaths: 0, pop: 0 }, { cell: c });
     let deaths = 0;
     for (const s of hit) {
-      if (tierOf(pop[s]!) === 0 && r.chance(0.3)) {
-        deaths += pop[s]!;
+      if (strong(s) === 0 && r.chance(0.3)) {
+        deaths += townsfolk[s]!;
         destroyTown(s, year, 'drowned', ev, String(events[ev]!.facts.name));
       } else deaths += cull(s, r.range(0.15, 0.45));
     }
@@ -1067,7 +1105,7 @@ export function runHistory(
 
   function plague(year: number, r: Rng): void {
     // It starts in a busy city and travels the trade roads.
-    const cities = living().filter((s) => tierOf(pop[s.id]!) >= 1 && links[s.id]!.length >= 2);
+    const cities = living().filter((s) => tierOf(townsfolk[s.id]!) >= Tier.Town && links[s.id]!.length >= 2);
     if (cities.length < 3) return;
     const start = r.pick(cities).id;
     const reached = new Map<number, number>([[start, 0]]);
@@ -1094,7 +1132,7 @@ export function runHistory(
     let deaths = 0;
     for (const s of hit) {
       // Big cities suffer worst.
-      deaths += cull(s, r.range(0.1, 0.25) * (1 - reached.get(s)! * 0.12) + (tierOf(pop[s]!) === 2 ? 0.1 : 0));
+      deaths += cull(s, r.range(0.1, 0.25) * (1 - reached.get(s)! * 0.12) + (tierOf(townsfolk[s]!) >= Tier.City ? 0.1 : 0));
       const realm = realmOf(s);
       if (realmAlive[realm] && capitalOf(realm) === s && figures[ruler[realm]!]?.died === null && r.chance(0.2)) {
         rulerDies(realm, year, 'plague', [ev], rng.fork('politics', year, realm, 'plague'));
@@ -1117,8 +1155,8 @@ export function runHistory(
     const ev = record('wildfire', year, disasterActors(hit), [], { name: disasterName('wildfire', r), towns: hit.length, deaths: 0, pop: 0, near: settlements[hit[0]!]!.name }, { cell: c });
     let deaths = 0;
     for (const s of hit) {
-      if (tierOf(pop[s]!) === 0 && r.chance(0.15)) {
-        deaths += pop[s]!;
+      if (strong(s) === 0 && r.chance(0.15)) {
+        deaths += townsfolk[s]!;
         destroyTown(s, year, 'burned', ev, String(events[ev]!.facts.name));
       } else deaths += cull(s, r.range(0.03, 0.12));
     }
@@ -1143,7 +1181,7 @@ export function runHistory(
     const ev = record('winter', year, disasterActors(hit), ashEvent >= 0 ? [ashEvent] : [], { name: disasterName('winter', r), towns: hit.length, pop: 0 }, { cell: c });
     let total = 0;
     for (const s of hit) {
-      total += pop[s]!;
+      total += townsfolk[s]!;
       blight[s] = { until: year, factor: 0.5, cause: ev };
     }
     events[ev]!.facts.pop = Math.round(total);
@@ -1226,7 +1264,7 @@ export function runHistory(
   function spreadFaith(year: number, r: Rng): void {
     for (const T of settlements) {
       const s = T.id;
-      if (!alive[s] || tierOf(pop[s]!) === 0) continue;
+      if (!alive[s] || strong(s) === 0) continue;
       const own = templeFaith(s);
       // A town without a temple builds one: to its partners' god, or its own realm's.
       const partners = links[s]!.filter((t) => alive[t] && templeFaith(t) >= 0);
@@ -1302,7 +1340,7 @@ export function runHistory(
   }
 
   function makeArtifact(year: number, r: Rng): void {
-    const all = living().filter((s) => tierOf(pop[s.id]!) >= 1);
+    const all = living().filter((s) => tierOf(townsfolk[s.id]!) >= Tier.Town);
     const near = lastStar.cell >= 0 && year - lastStar.year <= 30 ? all.filter((s) => dist(s.cell, lastStar.cell) < 700) : [];
     // A star that fell far from every town leaves the smiths to ordinary metal.
     const star = near.length > 0;
@@ -1438,9 +1476,12 @@ export function runHistory(
     const targets = living().filter((s) => dist(s.cell, B.lair) <= info.range);
     if (!targets.length) return;
     // Dragons go for the fattest prize; the rest take what is near.
-    const T = B.kind === 'dragon' ? targets.reduce((a, s) => (pop[s.id]! > pop[a.id]! ? s : a)) : r.pick(targets);
+    const T = B.kind === 'dragon' ? targets.reduce((a, s) => (townsfolk[s.id]! > townsfolk[a.id]! ? s : a)) : r.pick(targets);
     const realm = realmOf(T.id);
-    const deaths = cull(T.id, r.range(0.02, 0.06) + 0.08 * info.power);
+    const before = townsfolk[T.id]!;
+    cull(T.id, r.range(0.02, 0.06) + 0.08 * info.power);
+    // The raid is told as the town's own loss.
+    const deaths = Math.max(1, Math.round(before - townsfolk[T.id]!));
     beastRaids[b]!++;
     lastVictim[b] = realm;
     const ev = record(
@@ -1452,7 +1493,7 @@ export function runHistory(
         { role: 'realm', ref: { kind: 'realm', id: realm } },
       ],
       beastRaids[b] === 1 ? [B.event] : [],
-      { beast: B.name, kind: B.kind, name: T.name, deaths, pop: Math.round(pop[T.id]!) },
+      { beast: B.name, kind: B.kind, name: T.name, deaths, pop: Math.round(townsfolk[T.id]!) },
       { cell: T.cell, settlement: T.id },
     );
     // A hoarder carries off the realm's treasures when it strikes the seat.
@@ -1462,7 +1503,7 @@ export function runHistory(
         moveArtifact(a, year, 'beast', b, 'artifact.taken', [{ role: 'beast', ref: { kind: 'beast', id: b } }, { role: 'loser', ref: { kind: 'realm', id: realm } }], ev, { taker: B.name, loser: realms[realm]!.name, town: T.name }, T.cell);
       }
     }
-    if (tierOf(pop[T.id]!) === 0 && r.chance(0.1 * info.power)) destroyTown(T.id, year, 'ravaged', ev, B.name);
+    if (strong(T.id) === 0 && r.chance(0.1 * info.power)) destroyTown(T.id, year, 'ravaged', ev, B.name);
   }
 
   function heroQuest(b: number, year: number, r: Rng): void {
@@ -1551,7 +1592,7 @@ export function runHistory(
           { role: 'founder', ref: { kind: 'realm', id: realmId } },
         ],
         [],
-        { name: s.name, origin: '', realm: realm.name, reason1: site.reasons[0] ?? '', reason2: site.reasons[1] ?? '', ...oreFact(group.cell, site.reasons), push: 'arrival', race, pop: pop[s.id]! },
+        { name: s.name, origin: '', realm: realm.name, reason1: site.reasons[0] ?? '', reason2: site.reasons[1] ?? '', ...oreFact(group.cell, site.reasons), push: 'arrival', race, pop: townsfolk[s.id]! },
         { cell: s.cell, settlement: s.id },
       );
       realm.foundingEvent = record(
@@ -1607,6 +1648,9 @@ export function runHistory(
       }
     }
 
+    // Every few years the realms' settlements are ranked again.
+    if (year % TERRITORY_STEP === 0) rankSizes();
+
     // People: logistic growth toward what the land and trade can feed.
     for (const s of settlements) {
       if (!alive[s.id]) continue;
@@ -1614,9 +1658,12 @@ export function runHistory(
       // The Fading: the land holds fewer of the elder races every year.
       const fade = fading && ELDER.has(race) ? 1 - 0.6 * (year / Math.max(1, years)) : 1;
       const capacity = cap[s.id]! * (1 + 0.12 * Math.min(MAX_TRADE_LINKS, links[s.id]!.length)) * luck[s.id]! * fade;
-      const p = pop[s.id]!;
-      pop[s.id] = Math.max(30, p + 0.05 * RACES[race].growth * p * (1 - p / capacity));
-      const t = tierOf(pop[s.id]!);
+      const p = folk[s.id]!;
+      folk[s.id] = Math.max(30, p + 0.05 * RACES[race].growth * p * (1 - p / capacity));
+      // The settlement itself moves toward its place in the realm, a little each year.
+      townsfolk[s.id] = Math.max(SMALLEST, townsfolk[s.id]! + 0.05 * ((heading[s.id] ?? townsfolk[s.id]!) - townsfolk[s.id]!));
+      // Growing from a hamlet into a village is nothing a chronicler would note.
+      const t = tierOf(townsfolk[s.id]!);
       if (t > maxTier[s.id]!) {
         maxTier[s.id] = t;
         record(
@@ -1624,7 +1671,7 @@ export function runHistory(
           year,
           [{ role: 'settlement', ref: { kind: 'settlement', id: s.id } }],
           [],
-          { name: s.name, tier: TIER_NAMES[t], pop: Math.round(pop[s.id]!) },
+          { name: s.name, tier: TIER_NAMES[t]!, pop: Math.round(townsfolk[s.id]!) },
           { cell: s.cell, settlement: s.id },
         );
       }
@@ -1639,16 +1686,16 @@ export function runHistory(
         const race = cultures[settlements[s]!.culture]!.race;
         const expansion = RACES[race].temperament.expansion * (fading && ELDER.has(race) ? 0.4 : 1);
         const hungry = year - lastFamine[s]!.year <= 3;
-        const crowded = pop[s]! > 0.5 * cap[s]! && pop[s]! > 350;
+        const crowded = folk[s]! > 0.5 * cap[s]! && folk[s]! > 350;
         const p = hungry ? 0.15 * expansion : crowded ? 0.1 * expansion : 0;
         if (p > 0 && r.chance(p)) {
-          const people = Math.min(pop[s]! * 0.25, 450);
+          const people = Math.min(folk[s]! * 0.25, 450);
           const harbour = sites.factors.harbour[settlements[s]!.cell]! > 0;
           // Harbour towns sometimes look over the sea first; any of them will when the land is full.
           let id = harbour && r.chance(0.12) ? tryColony(year, s, Math.max(150, people), r) : -1;
           if (id < 0) id = trySettle(year, s, hungry ? 'famine' : 'overcrowding', hungry ? lastFamine[s]!.id : -1, people, r);
           if (id < 0 && harbour && r.chance(0.5)) id = tryColony(year, s, Math.max(150, people), r);
-          if (id >= 0) pop[s] = Math.max(30, pop[s]! - people);
+          if (id >= 0) lose(s, people);
         }
       }
     }
@@ -1687,7 +1734,7 @@ export function runHistory(
               { role: 'partner', ref: { kind: 'settlement', id: b } },
             ],
             [],
-            { a: settlements[a]!.name, b: settlements[b]!.name, pop: Math.round(pop[a]! + pop[b]!) },
+            { a: settlements[a]!.name, b: settlements[b]!.name, pop: Math.round(townsfolk[a]! + townsfolk[b]!) },
             { cell: settlements[a]!.cell, settlement: a },
           );
           if (route) routes.push({ id: routes.length, a, b, year, kind: route.kind, cells: Int32Array.from(route.path), event: ev });
@@ -1910,22 +1957,22 @@ export function runHistory(
         const army = levy(att, T.cell) * (1 - 0.6 * exA) * r.range(0.6, 1.4);
         // Defenders fight best in the country they know: elves in their woods, dwarves in their halls.
         const home = (0.8 + 0.7 * habitat(world, raceD, T.cell)) * (RACES[raceD].delver ? 1.5 : 1);
-        const walls = (1 + 0.6 * sites.factors.defensible[T.cell]! + 0.2 * tierOf(pop[target]!)) * home;
+        const walls = (1 + 0.6 * sites.factors.defensible[T.cell]! + 0.2 * strong(target)) * home;
         // A people down to its last towns fights for its life.
         let left = 0;
         for (let x = 0; x < realms.length && left <= 2; x++) if (realmAlive[x] && raceOfRealm(x) === raceD) left += aliveIn(x).length;
         const lastStand = left <= 2 ? 1.6 : 1;
         const risen = realms[def]!;
         const fervour = risen.parent >= 0 && risen.culture !== realms[risen.parent]!.culture && year - risen.founded < FERVOUR_YEARS ? 1.8 : 1;
-        const garrison = lastStand * fervour * (pop[target]! * 0.15 * RACES[raceD].temperament.martial * mightOf(raceD) + 0.25 * levy(def, T.cell)) * walls * r.range(0.6, 1.4);
+        const garrison = lastStand * fervour * (folk[target]! * 0.15 * RACES[raceD].temperament.martial * mightOf(raceD) + 0.25 * levy(def, T.cell)) * walls * r.range(0.6, 1.4);
         const won = army > garrison;
         // The loser bleeds more; losses scale with the smaller force that actually met.
         const met = Math.min(army, garrison);
         const attLoss = Math.round(met * (won ? r.range(0.15, 0.35) : r.range(0.4, 0.7)));
         const defLoss = Math.round(met * (won ? r.range(0.4, 0.8) : r.range(0.15, 0.3)));
         // Losses come out of the towns that fought.
-        pop[from] = Math.max(30, pop[from]! - attLoss * 0.6);
-        pop[target] = Math.max(30, pop[target]! - defLoss * 0.6);
+        lose(from, attLoss * 0.6);
+        lose(target, defLoss * 0.6);
         const i = flip ? 1 : 0;
         war.exhaustion[i] = war.exhaustion[i]! + 0.06 + (won ? 0 : 0.1);
         war.exhaustion[1 - i] = war.exhaustion[1 - i]! + 0.06 + (won ? 0.12 : 0.03);
@@ -1973,16 +2020,18 @@ export function runHistory(
 
         if (won) {
           const hatred = raceA !== raceD ? 0.15 : 0;
-          const small = tierOf(pop[target]!) === 0 ? 0.15 : 0;
+          const small = strong(target) === 0 ? 0.15 : 0;
           const temper = (hasTrait(att, 'cruel') ? 0.2 : 0) - (hasTrait(att, 'just') ? 0.15 : 0);
           const raze = r.chance(0.3 * RACES[raceA].temperament.aggression + hatred + small + temper) && allowed('settlement.razed', year, [att, def]);
           const wasCapital = capitalOf(def) === target;
           let last = battle;
           if (raze) {
-            const before = Math.round(pop[target]!);
+            const before = folk[target]!;
+            const lived = Math.round(townsfolk[target]!);
             alive[target] = false;
             T.ruined = year;
-            pop[target] = 0;
+            folk[target] = 0;
+            townsfolk[target] = 0;
             last = record(
               'settlement.razed',
               year,
@@ -1992,7 +2041,7 @@ export function runHistory(
                 { role: 'defender', ref: { kind: 'realm', id: def } },
               ],
               [battle],
-              { name: T.name, attacker: realms[att]!.name, defender: realms[def]!.name, pop: before },
+              { name: T.name, attacker: realms[att]!.name, defender: realms[def]!.name, pop: lived },
               { cell: T.cell, settlement: target },
             );
             addGrudge(def, att, last, wasCapital ? 1.2 : 0.8, T.name);
@@ -2014,7 +2063,7 @@ export function runHistory(
                 { role: 'defender', ref: { kind: 'realm', id: def } },
               ],
               [battle],
-              { name: T.name, attacker: realms[att]!.name, defender: realms[def]!.name, pop: Math.round(pop[target]!) },
+              { name: T.name, attacker: realms[att]!.name, defender: realms[def]!.name, pop: Math.round(townsfolk[target]!) },
               { cell: T.cell, settlement: target },
             );
             T.owners.push({ year, realm: att, event: last });
@@ -2094,7 +2143,10 @@ export function runHistory(
 
     // Census for the timeline and town pages.
     if (year % POP_STEP === 0) {
-      for (const s of settlements) if (s.founded <= year) s.population.push(alive[s.id] ? Math.round(pop[s.id]!) : 0);
+      for (const s of settlements) if (s.founded <= year) {
+        s.population.push(alive[s.id] ? Math.round(townsfolk[s.id]!) : 0);
+        s.countryside!.push(alive[s.id] ? Math.round(countryside(folk[s.id]!, cap[s.id]!)) : 0);
+      }
     }
   }
 
