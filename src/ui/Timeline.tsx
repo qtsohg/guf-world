@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { WorldApi } from '../gen/api';
+import { useSmall } from './Sheet';
 import { useFilmState } from './Screening';
 import { MOOD_COLOUR, capFirst } from './eras';
 import { SPEEDS, type Film } from './film';
@@ -35,7 +36,8 @@ export function Timeline({ api, year: pageYear, onYear, film, onPlay, age, onAge
     return () => ro.disconnect();
   }, []);
 
-  const H = 80;
+  const small = useSmall();
+  const H = small ? 64 : 80;
   const BAND = 14;
   const PAD = 12;
   const xOf = (y: number) => PAD + ((width - 2 * PAD) * y) / Math.max(1, last);
@@ -85,7 +87,7 @@ export function Timeline({ api, year: pageYear, onYear, film, onPlay, age, onAge
       ctx.lineWidth = v > 0.6 ? 2 : 1;
       ctx.beginPath();
       ctx.moveTo(xOf(y), base);
-      ctx.lineTo(xOf(y), base - 4 - 38 * v ** 1.3);
+      ctx.lineTo(xOf(y), base - 4 - (H - 42) * v ** 1.3);
       ctx.stroke();
     }
     ctx.strokeStyle = '#8a7a5a';
@@ -97,10 +99,12 @@ export function Timeline({ api, year: pageYear, onYear, film, onPlay, age, onAge
     ctx.fillStyle = '#6a5a40';
     ctx.font = '10px Georgia, serif';
     ctx.textBaseline = 'top';
-    for (let y = 0; y <= last; y += 50) {
+    // As close together as they can be read.
+    const every = [50, 100, 200, 250, 500, 1000].find((n) => xOf(n) - xOf(0) >= 32) ?? 1000;
+    for (let y = 0; y <= last; y += every) {
       ctx.fillText(String(y), xOf(y) - 6, base + 4);
     }
-  }, [api, width, last, age, hoverAge]);
+  }, [api, width, H, last, age, hoverAge]);
 
   const fromEvent = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -145,6 +149,7 @@ export function Timeline({ api, year: pageYear, onYear, film, onPlay, age, onAge
           }}
           onPointerLeave={() => setHoverAge(null)}
           onPointerUp={() => (dragging.current = false)}
+          onPointerCancel={() => (dragging.current = false)}
         />
         {width > 0 && <div className="playhead" style={{ transform: `translateX(${xOf(year) - 1}px)`, top: BAND + 3, height: H - 18 + 2 - BAND - 3 }} />}
       </div>
